@@ -212,6 +212,52 @@
 
 **Связанные детальные материалы:** [Capacity](../../docs/architecture/00-capacity-and-system-design-checklist.md), [Observability](../../docs/architecture/05-observability-autoscaling.md), [Security](../../docs/architecture/06-security-devsecops.md), [Well-Architected](../../docs/architecture/07-aws-well-architected-review.md), [12-месячный Roadmap](../../docs/roadmap/00-year-plan.md).
 
+## Дополнительные требования к Identity, Redis, CI/CD и Observability
+
+**Статус:** предложены кандидатом в ходе уточнения решения. Не подтверждены вымышленным заказчиком. Маркировка проекта A=Self-hosted OSS, B=Hybrid AWS, противоположна оригинальному PDF.
+
+### TC-024 — Microsoft Entra ID SAML для инженерного Client VPN
+
+- **Дано:** Network account с AWS Client VPN и IAM SAML provider, Entra ID с MFA/Conditional Access, группа stage engineers.
+- **Когда:** сотрудник из разрешённой группы входит и пытается подключиться к staging.
+- **Тогда:** SAML federation разрешает доступ к staging private CIDR по Client VPN authorization rules и TGW; production CIDR не маршрутизируется, SAML-вход не даёт AWS IAM прав.
+- **Негативный сценарий:** revoked identity, чужая группа или прямой запрос к prod DB/Redis. **Тогда:** auth/route отказывают, событие аудируется.
+- **Оракул:** positive/negative SSO+network tests; Site-to-Site IPsec использует PSK/сертификаты, НЕ SAML.
+
+### TC-025 — Cloud CI/CD через GitHub Actions OIDC
+
+- **Дано:** одобренный immutable artifact/digest и GitHub Environments staging/production.
+- **Когда:** CI запускает staging и затем approved production rollout.
+- **Тогда:** GitHub Actions assume роль AWS через OIDC/STS только в нужном аккаунте, не хранит static AWS keys, проверяет smoke, compatibility и SLO; prod получает тот же digest; rollback бинаря безопасен.
+- **Негативный сценарий:** untrusted repo/environment, нарушенная IAM trust, неуспешная миграция. **Тогда:** prod deploy блокируется.
+- **Оракул:** тест OIDC deny/allow, artifact digest equality, deployment+rollback drill, CloudTrail evidence.
+
+### TC-026 — Redis в A и B без потери целостности
+
+- **Дано:** Redis cache/quotas (Self-host Redis OSS 8 AGPLv3; Hybrid AWS ElastiCache Redis OSS).
+- **Когда:** web читает tenant-scoped агрегат, и Redis primary теряется/кэш очищается.
+- **Тогда:** TTL/versioned cache keys/tenant-scoped доступ, failover или guarded MySQL fallback; подтверждённые события не теряются, SQL не получает connection storm.
+- **Негативный сценарий:** попытка использовать Redis как единственный durable queue/idempotency store. **Тогда:** архитектурный gate FAIL.
+- **Оракул:** Redis failover, cache stampede/load, cross-tenant collision и DB connection-budget tests.
+
+### TC-027 — Backward-compatible MySQL migrations
+
+- **Дано:** версия приложения N−1 и N, расширенная схема S+1.
+- **Когда:** выполняются EXPAND → MIGRATE → SWITCH и отдельный поздний CONTRACT.
+- **Тогда:** обе версии совместимы со схемой S+1 в окне rollout, backfill идемпотентен, код N можно откатить без SQL downgrade; Redis cache invalidation/version bump согласованы.
+- **Негативный сценарий:** DROP/RENAME в одном релизе с новым кодом, долгие locks в бизнес-пик. **Тогда:** migration gate блокирует prod.
+- **Оракул:** compatibility matrix old/new app × schema, rollback drill, backfill restart, migration lock/lag telemetry.
+
+### TC-028 — Golden Signals и пользовательские SLO
+
+- **Дано:** ingestion, queue→DB, web+Redis, AI, Client VPN и GitHub Actions deployment.
+- **Когда:** искусственно внесены latency, errors, traffic burst и saturation.
+- **Тогда:** четыре Golden Signals (Latency, Traffic, Errors, Saturation) измерены для каждого критического пути, алерты основаны на SLO/error-budget burn с согласованным окном и доставлены назначенным владельцам.
+- **Негативный сценарий:** Redis miss storm перегружает DB при живых HTTP targets. **Тогда:** DB saturation/circuit breaker срабатывает, пользовательское ухудшение отображается в SLO.
+- **Оракул:** synthetic alert routing, load/fault injection, dashboard screenshots, post-incident measurements.
+
+**Подробные спецификации:** [VPN SAML](../../docs/architecture/08-identity-and-vpn.md), [GitHub Actions и миграции](../../docs/architecture/09-github-actions-and-db-migrations.md), [Redis](../../docs/architecture/10-redis-role-and-failure.md), [Golden Signals](../../docs/architecture/05-observability-autoscaling.md).
+
 ## Тестовый профиль и ограничения
 
 - **Базовый тест:** 1 млн событий за час в выбранной модели batch/concurrency; также отдельный тест бурстов, а не подмена events/s числом HTTP RPS.
