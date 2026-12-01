@@ -30,7 +30,7 @@
 
 ## 2. C4 Context — внешние участники
 
-~~~mermaid
+```mermaid
 flowchart LR
   USER["Сотрудник / Пользователь"] --> DESK["Desktop-агент"]
   USER --> WEB["Веб-кабинет"]
@@ -39,11 +39,11 @@ flowchart LR
   WEB -->|HTTPS: чтение| SYS
   SYS -->|Запрос суммаризации без лишних PII| LLM["Внешний LLM API"]
   OPS["DevOps / .NET / On-call"] -->|Диагностика, деплой, incident response| SYS
-~~~
+```
 
 ## 3. DFD Level 0 — данные и границы доверия
 
-~~~mermaid
+```mermaid
 flowchart LR
   subgraph OUT["Внешний мир — недоверенная сеть"]
     A["E1: Desktop-агент"]
@@ -70,13 +70,13 @@ flowchart LR
   L -->|"T8: текст отчёта"| P4
   P4 --> DB
   DB -.->|"Шифрование / retention"| BK
-~~~
+```
 
 **Граница T7 наиболее опасна для privacy:** URL и заголовки окон могут содержать персональные, коммерческие и конфиденциальные данные. Отправка полных необезличенных событий во внешний LLM **не разрешается автоматически**. Нужны правовое основание, минимизация payload, условия DPA/retention, регион провайдера, одобрение владельца; иначе AI-job должен не запускаться либо использовать безопасную агрегацию.
 
 ## 4. DFD Level 1 — два важных сценария отказа
 
-~~~mermaid
+```mermaid
 sequenceDiagram
     participant A as Desktop Agent
     participant I as Ingestion
@@ -103,7 +103,7 @@ sequenceDiagram
       Q--xI: Failure
       I-->>A: Non-2xx, Retry-After (if possible)
     end
-~~~
+```
 
 **Контракт ACK нельзя считать существующим:** агент и TempCore сегодня единый коробочный продукт; нужно проверить, умеет ли агент повторять с тем же ID, не разрушая ordering и local persistence.
 
