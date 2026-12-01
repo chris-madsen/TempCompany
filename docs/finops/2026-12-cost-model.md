@@ -4,11 +4,32 @@
 
 > **Ключевой принцип честности:** цены ниже — **не подтверждённые AWS rate-card для конкретного типа инстанса в выбранном регионе**, а ставки для моделирования порядка величин. Их обязательно заменить офертой [AWS Pricing Calculator](https://calculator.aws/) / AWS Price List (регион, классы, ОС, IO, data transfer, логирование) до принятия решения. Ни налогов/VAT, ни фактической стоимости LLM, ни оплаты сотрудников в AWS-сумме нет.
 
+## 0. Stage FinOps — цена **разных** архитектур S0–S5
+
+**После архитектурного ревью:** [ARCH-STAGES](../architecture/11-stage-aware-architecture.md) — единственный источник стадийного состава. **Нельзя показывать счёт полного Pilot как расходы S0/S1/S2**, и нельзя считать, что весь состав S3 обязан работать с первой недели. Все суммы ниже — **иллюстративные model assumptions**, не AWS Price List/Calculator quote; лицензии Windows, NAT, WAF, LLM и безопасность могут существенно менять оценку.
+
+| Месяцы / стадия | Реальный AWS footprint | Иллюстративный AWS cost per month | Что не включено |
+| --- | --- | ---: | --- |
+| **S0 (W1–2)** | AWS workload **нет**, только существующие on-prem Windows VM | **$0 новых AWS compute** | Текущие VM, DBA/DevOps часы, backup off-host, безопасность |
+| **S1 (W3–8)** | Management/Security/LogArchive + пустой Staging, CI trust / state | **Не оценено:** CloudTrail/S3 events/Config/GuardDuty usage; без ALB/RDS/VPN/TGW | Счёт зависит от включённых security планов, CI scanning и количества событий |
+| **S2 (M3–4)** | Staging Windows EC2 + RDS SingleAZ + Redis single-node + ALB/NAT + SQS/logs + опциональный Client VPN; core security/shared | **≈$835.85** базово или **≈$1,044.81** с 25% резервом при включённом Client VPN | Реальные AWS prices, stage DAST/load bursts, storage/egress, отдельные дополнительные security charges |
+| **S3 (M5–6)** | Всё из S2 + Prod 2AZ Windows/RDS MultiAZ/Redis HA/SQS/ALB, shared security/logging; **без необязательных TGW/Site-to-Site** | **≈$3,145.45** базово или **≈$3,931.81** с 25% резервом | Cloudflare/AWS WAF реальные rates, новые GuardDuty/Security Hub features, LLM, EBS/snapshot и неопределённые transfer |
+| **S4 (M7–9)** | S3 + B2C cohorts/quotas/AI workload | **НЕТ надёжной суммы**, считать отдельно по реальным DAU/concurrency/report tokens | B2C network/DB/retention, payment provider, LLM API |
+| **S5 (M10–12)** | S4 + measured scale-out, cells/DR/TGW только если обосновано | **НЕТ надёжной суммы**, требуется новая capacity и finance model | Любое sharding / cross-region / новых аккаунтов/операторов |
+
+**Арифметика исторического S3 all-options:** базовые **$3,278.85** включали $133.40 TGW+Site-to-Site network и $81 Client VPN. Если отказаться от **необязательной** строки TGW+Site-to-Site, модель: $3,278.85 − $133.40 = **$3,145.45**, с запасом 25% **$3,931.81**. Это не «новая котировка», а *what-if* при тех же условных ставках. Если Client VPN вообще не нужен, дополнительно вычитать только его реально подтверждённую стоимость; **без** выдуманной экономии.
+
+**Иллюстративная S2 сумма:** stage EC2 $189.80 + RDS/storage $174.60 + ALB/NAT $72.05 + SQS/logs $40 + Redis $58.40 + Client VPN $81 + shared security/tooling $150 + misc $70 = **$835.85**. S1 baseline не складывается с S2 повторно: это расходы за месяц соответствующего stage. Если Client VPN не нужен до S3, модель дешевле, но права/доступ нужно переосмыслить.
+
+**Стоимость эксплуатации:** строго OSS-only альтернатива S0–S5 отдельно оплачивает VM, offsite backups и эксплуатацию RabbitMQ/MySQL/Redis/HAProxy. Текущий диапазон **$2,720–11,820/мес** относится к *S3 self-hosted production TCO*, а не к S0/S1. S0 — уже оплаченное legacy содержание плюс срочные remediation работы.
+
+**Budget gate:** раньше называлась сумма $4,099/мес, **это исторический all-options pilot**, а не требуемый обязательный состав S3. Новый расчёт без TGW (~$3,932 с reserve) **всё ещё не включает WAF/security/LLM** и может существенно превысить бюджет «несколько тысяч». До открытия internet-facing production обязательны (1) замеры stage capacity, (2) выбранный Cloudflare или AWS WAF тариф, (3) отдельный LLM token cost forecast, (4) AWS Pricing Calculator workbook, (5) решение product owner о бюджете/скоупе. При превышении budget limit нельзя молча убрать HA/security.
+
 ## 1. Какие числа дал заказчик, а что мы предполагаем
 
 - **Из задания:** 200 on-prem клиентов / ~8 000 пользователей, целевой hosted/B2C рост к 100 000 пользователей, 1 млн событий/час в пике, пакет примерно каждые 30 сек, текущая MySQL ~300 ГБ, бюджет «несколько тысяч $/мес».
 - **Принято только для примера:** 730 ч/мес, 22 рабочих дня, 8 часов активной отправки; 1 КиБ на сырое событие; ~400 ГБ «горячей» БД в pilot и 500 ГБ S3 archive. Эти цифры **не утверждены**, политика retention неизвестна.
-- **В архитектуре pilot:** Prod 2 Windows ingress + 2 Windows web в 2 AZ, 2 Linux consumers, плановые Spot AI workers, RDS Multi-AZ и **ElastiCache Redis OSS primary+replica**; Staging 1 Windows EC2 + RDS Single-AZ + **отдельный Redis single-node**; Network account содержит **Client VPN c Microsoft Entra SAML**, Site-to-Site IPsec и TGW только при необходимости, Tooling/Security/LogArchive; Dev/QA on-prem остаются. AWS cloud deployment выполняется **GitHub Actions OIDC**, а не TeamCity.
+- **В архитектуре pilot:** Prod 2 Windows ingress + 2 Windows web в 2 AZ, 2 Linux consumers, плановые Spot AI workers, RDS Multi-AZ и **ElastiCache Redis OSS primary+replica**; Staging 1 Windows EC2 + RDS Single-AZ + **отдельный Redis single-node**; Staging account получает **Client VPN c Microsoft Entra SAML напрямую в stage VPC**, TGW/Site-to-Site и отдельный Network account вводятся только после cost/route review, Tooling/Security/LogArchive; Dev/QA on-prem остаются. AWS cloud deployment выполняется **GitHub Actions OIDC**, а не TeamCity.
 - **Внешний LLM** условно за пределами инфраструктурного лимита; при иной трактовке нужны квоты/экономика AI до выбора архитектуры.
 
 ### Почему объём хранения критичен
@@ -21,7 +42,9 @@
 
 **Финансовое следствие:** измерить p95 payload, compression, запросы к hot data, retention и стоимость выборки из S3. Архивирование нельзя делать одной S3 lifecycle policy без приложения, способного читать архив и выполнять удаление по GDPR/tenant.
 
-## 2. Помесячная модель B — Hybrid AWS (условные USD, 730 часов)
+## 2. Историческая модель B — Hybrid AWS *со всеми сетевыми опциями* (условные USD, 730 часов)
+
+**Не использовать как default для S3:** включает TGW + Site-to-Site, которые новая staged architecture не требует. Пересчитанный пример без этих опций — **§0**, для S0/S1/S2 применяются отдельные ограничения.
 
 | Статья | Формула / модельная ставка | $/мес |
 | --- | --- | ---: |
@@ -150,6 +173,6 @@ AWS Spot даёт прерываемую capacity (предупреждение 
 - [SQS](https://aws.amazon.com/sqs/pricing/), [ALB](https://aws.amazon.com/elasticloadbalancing/pricing/), [VPC/NAT](https://aws.amazon.com/vpc/pricing/), [VPN](https://aws.amazon.com/vpn/pricing/).
 - [Well-Architected cost optimization](https://docs.aws.amazon.com/wellarchitected/latest/cost-optimization-pillar/welcome.html).
 
-**Вывод для защиты:** Hybrid AWS — стартово разумнее при узкой эксплуатации, но **≈$4,1 тыс./мес с резервом** — лишь пример pilot на предположениях; полноценная B2C стоимость требует реальных нагрузочных тестов и Pricing Calculator. Self-hosted OSS не становится бесплатным из-за отсутствия лицензионных сборов.
+**Вывод для защиты:** Hybrid AWS — стартово разумнее при узкой эксплуатации, но **≈$3.93 тыс./мес с резервом по условной модели без TGW/Site-to-Site (вместо исторических $4.1 тыс.)** — лишь пример pilot на предположениях; полноценная B2C стоимость требует реальных нагрузочных тестов и Pricing Calculator. Self-hosted OSS не становится бесплатным из-за отсутствия лицензионных сборов.
 
 **Подробные технические решения:** [Redis](../architecture/10-redis-role-and-failure.md), [Client VPN c Entra](../architecture/08-identity-and-vpn.md), [GitHub Actions OIDC](../architecture/09-github-actions-and-db-migrations.md).
