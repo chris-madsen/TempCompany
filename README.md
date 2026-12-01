@@ -10,7 +10,9 @@
 
 **Бизнес-задача:** за ~6 месяцев запустить первый hosted B2B, в течение года подготовить freemium B2C с целью ~100 000 активных пользователей. Бюджет на инфраструктуру — несколько тысяч долларов в месяц.
 
-**Рекомендация:** выбрать для пилота **A — Hybrid AWS** (существующие Dev/QA на собственных VM, Staging и Production в отдельных AWS-аккаунтах). Предложить честную альтернативу **B — Self-hosted OSS** (все компоненты на VM и собственная ответственность за HA/queue/DB). Первым исправлять **инцидент, secrets, персональные данные, backup/restore и отсутствие диагностируемости**, не начинать с EKS/полного переписывания.
+**Рекомендация:** выбрать для пилота **B — Hybrid AWS** (существующие Dev/QA на собственных VM, Staging и Production в отдельных AWS-аккаунтах). Предложить честную альтернативу **A — Self-hosted OSS** (все компоненты на VM и собственная ответственность за HA/queue/DB). Первым исправлять **инцидент, secrets, персональные данные, backup/restore и отсутствие диагностируемости**, не начинать с EKS/полного переписывания.
+
+**Примечание к обозначениям:** здесь **A = Self-hosted OSS, B = Hybrid AWS** по просьбе кандидата. В исходном PDF работодателя **A = платные сервисы, B = OSS**; перед сдачей это необходимо вернуть к обозначениям задания.
 
 ## 2. Что в числах: Capacity / System Design
 
@@ -38,9 +40,12 @@ flowchart LR
   WORK --> DB[("RDS MySQL Multi-AZ")]
   ALB --> WEB["Web EC2 ASG"]
   WEB --> DB
+  WEB --> CACHE[("ElastiCache Redis OSS\ncache + quotas")]
+  CACHE -.->|"cache miss, bounded fallback"| DB
   DB --> AI["Async AI reports + token quotas"]
   AI --> LLM["External LLM API"]
-  DC["On-prem Dev/QA/TeamCity"] --> VPN["Network account: VPN / TGW"]
+  DC["On-prem Dev/QA"] --> VPN["Network account: Entra SAML Client VPN / TGW"]
+  GH["GitHub Actions: OIDC / STS"] --> ST
   VPN -->|"Stage only"| ST["Staging AWS account"]
   SEC["Security / Log Archive accounts"] -.-> ALB
   SEC -.-> DB
@@ -48,16 +53,20 @@ flowchart LR
 
 **Границы ответственности:** DDD для Activity Collection, Activity Ledger, Tenant & Access, Insights, AI Reports; C4/DFD для потоков и trust boundaries. DDD **не** заменяет design сети/VPC. Важнее контракт обработки: HTTP success только после durable queue write, consumer ACK после SQL commit, повтор без дублей, separate pools для web/ingest/AI. Выделение процессов потребует работы .NET-команды — просто разместить имеющийся Windows Service в двух ASG недостаточно.
 
-**Ссылки:** [DDD/C4/DFD](docs/architecture/02-ddd-and-dfd.md), [AWS Multi-Account, VPN и Terraform/Terragrunt](docs/architecture/04-aws-accounts-and-terraform.md).
+**Ссылки:** [DDD/C4/DFD](docs/architecture/02-ddd-and-dfd.md), [AWS Multi-Account и IaC](docs/architecture/04-aws-accounts-and-terraform.md), [Entra SAML Client VPN](docs/architecture/08-identity-and-vpn.md), [GitHub Actions + совместимые DB migrations](docs/architecture/09-github-actions-and-db-migrations.md), [Redis и отказоустойчивость cache](docs/architecture/10-redis-role-and-failure.md).
 
 ## 4. Сравнение двух вариантов
 
-| Критерий | B: Self-hosted OSS | A: Hybrid AWS (рекомендуемый для pilot) |
+| Критерий | A: Self-hosted OSS | B: Hybrid AWS (рекомендуемый для pilot) |
 | --- | --- | --- |
 | Dev/QA | Свои VM | Свои VM |
 | Staging, Production | Свои VM/разные сегменты | AWS: разные accounts и VPC |
 | База | Self-managed MySQL Cluster + restore | RDS MySQL Multi-AZ/PITR |
 | Очередь | RabbitMQ quorum + DLQ | SQS Standard + DLQ |
+| Redis | Redis OSS 8 AGPLv3, primary/replica + Sentinel | ElastiCache for Redis OSS, prod Multi-AZ / separate stage |
+| VPN / SSO | Самостоятельный VPN/SSO с Entra при необходимости | AWS Client VPN + SAML Entra для людей; Site-to-Site IPsec опционально |
+| Cloud CI/CD | OSS CI (Forgejo/Jenkins) | GitHub Actions OIDC + AWS IAM, Environments approvals |
+| Миграции MySQL | Expand/Migrate/Switch/Contract с N−1/N | Те же совместимые миграции, отдельный DB gate |
 | Наблюдаемость | Prometheus/Grafana/Loki/Alertmanager | CloudWatch + OTel/ALB/RDS/SQS |
 | Главная цена выбора | DBA/HA, патчи, on-call, Linux .NET PoC | Windows/RDS/ALB/NAT/TGW, security/edge, vendor lock-in |
 | Отказ | Сложный собственный failover | Managed availability, но кодовые/tenant/SQL failures остаются |
@@ -67,6 +76,8 @@ flowchart LR
 ## 5. Инцидент и новые эксплуатационные требования
 
 **Не доказано**, закончились ли соединения на стороне MySQL или ADO.NET pool, были ли медленные SQL, транзакции, блокировки или retry storm. Поэтому увеличение max_connections — не самостоятельное исправление. До refactor снимаем baseline/stack traces/slow queries; после разделяем ingestion/web/AI и ограничиваем число consumers и DB connections, вводим очереди/backpressure и алерты. [Отдельный Incident IR-001 / runbook и fault-тесты](docs/architecture/01-incident-remediation.md).
+
+**Golden Signals:** latency (ingestion p95/p99, queue age), traffic (RPS/events/s), errors (HTTP 5xx, DLQ/LLM), saturation (DB pool/CPU, Redis evictions, backlog). SLO и error-budget burn rates, а не только host CPU. [Матрица Golden Signals](docs/architecture/05-observability-autoscaling.md).
 
 **Scalability:** ingress/web ASG — validated HTTP requests per target/batches per target; consumers — SQS backlog per worker **с ограничением DB**, AI — deadlines и квоты внешнего LLM, Spot только для прерываемых и повторяемых задач. [Observability, SLO, autoscaling](docs/architecture/05-observability-autoscaling.md).
 
@@ -78,9 +89,9 @@ flowchart LR
 
 | Тип | Иллюстративная оценка |
 | --- | ---: |
-| Hybrid AWS pilot (не подтверждённая котировка) | **$2 891/мес** без резерва |
-| Тот же pilot с 25% резервом | **$3 614/мес** |
-| Дополнительный security/edge сценарий +$500/мес и 25% резерва | **≈$4 239/мес**, выше ориентировочного лимита |
+| Hybrid AWS pilot (не подтверждённая котировка) | **$3 279/мес** без резерва |
+| Тот же pilot с 25% резервом | **$4 099/мес** |
+| Дополнительный security/edge сценарий +$500/мес и 25% резерва | **≈$4 724/мес**, выше ориентировочного лимита |
 
 Это **не AWS Pricing Calculator**; Cloudflare/WAF, GuardDuty, реальная LLM-инференция, лицензии и другие статьи требуют подтверждения. B2C 100k не оценён по реальному RPS. Экономия от Spot на редких AI jobs может быть меньше, чем стоимость правильного sizing RDS и Windows. [FinOps модель, тарифные пропуски и оптимизация](docs/finops/2026-12-cost-model.md).
 
@@ -95,12 +106,12 @@ flowchart LR
 | **Месяцы 7–9** | B2C beta cohorts | Freemium/quotas, abuse, LLM costs, privacy |
 | **Месяцы 10–12** | Контролируемый рост к цели 100k | Capacity/FinOps gates и периодический WA review |
 
-**Годовой план с задачами и рисками:** [Roadmap](docs/roadmap/00-year-plan.md). **SDD:** [PRD по продукту](docs/prd/01-hosted-b2b.md), [PRD по эксплуатации](docs/prd/02-production-readiness.md), [спецификация TC-001—TC-023](specs/001-hosted-foundation/spec.md), [задачи](specs/001-hosted-foundation/tasks.md). Статус реализации **NOT STARTED**, все метрики SLO/стоимость до принятия владельцем и нагрузочного теста — **гипотезы**.
+**Годовой план с задачами и рисками:** [Roadmap](docs/roadmap/00-year-plan.md). **SDD:** [PRD по продукту](docs/prd/01-hosted-b2b.md), [PRD по эксплуатации](docs/prd/02-production-readiness.md), [спецификация TC-001—TC-028](specs/001-hosted-foundation/spec.md), [задачи](specs/001-hosted-foundation/tasks.md). Статус реализации **NOT STARTED**, все метрики SLO/стоимость до принятия владельцем и нагрузочного теста — **гипотезы**.
 
 ## 8. Самокритика и подтверждённый опыт
 
 **Слабые места:** TempCore нельзя выделить без изменения кода; исходный RPS неизвестен; SQS не гарантирует exactly-once; RDS Multi-AZ не лечит SQL saturation; при восстановлении старой DB копии может потребоваться независимый replay-журнал для zero-loss; архитектура 100k и LLM бюджет пока не доказаны.
 
-**Врезки из CV:** (1) Multi-account AWS на повторно используемых AWS CDK компонентах — развёртывание сред сокращено с недель до часов. (2) В проектах снижал AWS расходы до 40–50%, поэтому бюджет нужно проверять по workload, а не по числу users. (3) Координировал IaC-группу из пяти инженеров, поэтому разграничиваю ответственность .NET, DevOps и sysadmins. **Самая сильная зона:** AWS-архитектура, IaC, автоматизация и FinOps. Terraform и Ansible есть в опыте; Terragrunt здесь — обоснованное предложение, не выдуманный предыдущий production-опыт.
+**Врезки из CV:** (1) Multi-account AWS на повторно используемых AWS CDK компонентах — развёртывание сред сокращено с недель до часов. (2) В проектах снижал AWS расходы до 40–50%, поэтому бюджет нужно проверять по workload, а не по числу users. (3) Координировал IaC-группу из пяти инженеров, поэтому разграничиваю ответственность .NET, DevOps и sysadmins. **Самая сильная зона:** AWS-архитектура, IaC, автоматизация и FinOps. Microsoft Entra SSO и GitHub Actions подтверждены CV; внедрение обратно совместимых миграций и SAML VPN дополнительно уточнено кандидатом. Terraform и Ansible есть в опыте; Terragrunt здесь — обоснованное предложение, не выдуманный предыдущий production-опыт.
 
 **Историческая подробная редакция:** [архив полного System Design](docs/archive/2026-12-01-full-design.md). **Проектные навыки:** [GrillMe / Grill With Docs](.agents/SKILLS-SOURCE.md).
