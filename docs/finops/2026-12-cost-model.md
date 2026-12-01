@@ -150,6 +150,6 @@ AWS Spot даёт прерываемую capacity (предупреждение 
 - [SQS](https://aws.amazon.com/sqs/pricing/), [ALB](https://aws.amazon.com/elasticloadbalancing/pricing/), [VPC/NAT](https://aws.amazon.com/vpc/pricing/), [VPN](https://aws.amazon.com/vpn/pricing/).
 - [Well-Architected cost optimization](https://docs.aws.amazon.com/wellarchitected/latest/cost-optimization-pillar/welcome.html).
 
-**Вывод для защиты:** Hybrid AWS — стартово разумнее при узкой эксплуатации, но **≈$3,6 тыс./мес с резервом** — лишь пример pilot на предположениях; полноценная B2C стоимость требует реальных нагрузочных тестов и Pricing Calculator. Self-hosted OSS не становится бесплатным из-за отсутствия лицензионных сборов.
+**Вывод для защиты:** Hybrid AWS — стартово разумнее при узкой эксплуатации, но **≈$4,1 тыс./мес с резервом** — лишь пример pilot на предположениях; полноценная B2C стоимость требует реальных нагрузочных тестов и Pricing Calculator. Self-hosted OSS не становится бесплатным из-за отсутствия лицензионных сборов.
 
 **Подробные технические решения:** [Redis](../architecture/10-redis-role-and-failure.md), [Client VPN c Entra](../architecture/08-identity-and-vpn.md), [GitHub Actions OIDC](../architecture/09-github-actions-and-db-migrations.md).
