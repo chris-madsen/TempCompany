@@ -16,6 +16,12 @@ S5 — **capacity-driven branch**, а не автоматическое вклю
 - [ ] Пересчитать реальный счет AWS включая RDS/IOPS, NAT/TGW, WAF/Cloudflare, security, log/archive, LLM и support hours; вести cost per accepted million events/per active tenant.
 - [ ] Quarterly Well-Architected Tool review, обновление P0/HRI, roadmap Year 2 и explicit RPO/DR trade-off.
 
+## Клиентская и GenAI observability — стадия 06
+
+**S5: измеряемая масштабируемость.** Проверить extreme case 100k simultaneously online agents × 1 diagnostic request/5 min ≈333 requests/s и 9,6 млн/8 часов (отдельный поток, а не прогноз). Dynamic sampling, cardinality guards, retention, trace storage and `cost per 1k agent-days`; защитить от false collection PII. **Gate:** DO-07/TC-032 с бюджетом и security approval; telemetry не вызывает масштабирование бизнес-consumers. 
+
+**Детали и acceptance:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md). **Статус:** NOT STARTED / NOT TESTED.
+
 ## Gate
 
 **Владелец:** Product owner + Platform/FinOps + .NET lead + security/privacy + QA. **Успех:** документированный capacity envelope, SLO, cost и security gates для фактической нагрузки; цель 100k — **бизнес-гипотеза**, не обещание инженера. **Статус:** NOT RUN.
