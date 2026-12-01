@@ -1,11 +1,22 @@
-# ADR-0001. Управляемые сервисы для первого hosted-пилота
+# ADR-0001. Два варианта размещения — self-hosted OSS и гибридный AWS
 
-**Статус: proposed (не утверждён).**
+**Статус:** proposed, не утверждено. **Внутренняя маркировка:** **A = полностью self-hosted OSS**, **B = Hybrid AWS** (рекомендуемый для первого hosted B2B pilot). **ВАЖНО:** в оригинальном задании Brokeree буквенные обозначения противоположны: A — платные сервисы, B — OSS. По просьбе кандидата здесь A/B переставлены; при окончательной сдаче работодателю следует сохранить исходные обозначения или явно оговорить переименование.
 
-В рамках вымышленного сценария TempCompany рекомендуется для первого hosted B2B-пилота **вариант A — **гибридный AWS**: существующие Dev/QA/Demo VM остаются on-prem, Staging и Production размещаются в отдельных AWS-аккаунтах с управляемыми сервисами** с сохранением совместимого TempCore и постепенным выделением приёма событий, обработки и AI-отчётов. Причина — запуск примерно через шесть месяцев, ограниченная операционная экспертиза текущей команды и высокий риск инцидентов в самостоятельно управляемой MySQL/очереди. Вариант B (только open source на VM) технически возможен после проверки Linux-совместимости .NET Windows Service, но потребует самостоятельного failover, backup, мониторинга и круглосуточной ответственности, поэтому меньший счёт за VM не гарантирует меньшую стоимость владения.
+## Решение
 
-**Последствия:** A создаёт зависимость от облачного провайдера и может не уложиться в бюджет, пока не измерены batch/RPS, retention и стоимость Windows/RDS/LLM. Выбор A не означает автоматической гарантии отсутствия потерь, исправления SQL-запросов или восстановления после региональной катастрофы. Перед implementation требуется approval конкретных целей SLO/RTO/RPO и финальной сметы.
+**Вариант A — Self-hosted OSS:** Linux после PoC переносимости Windows TempCore, HAProxy, RabbitMQ quorum, MySQL Community, **Redis OSS 8 под AGPLv3**, Prometheus/Grafana/Loki, резервные VM и собственные backups. Платим инженерными часами, сложным failover, on-call и риском Linux-несовместимости.
 
-**Обоснование:** [PRD](../prd/01-hosted-b2b.md), [дизайн A/B](../../specs/001-hosted-foundation/plan.md), [вопросы Q-04/Q-05/Q-10/Q-11](../QUESTIONS.md). В тестовом оба варианта приводятся и сравниваются, но не были испытаны в действующей системе.
+**Вариант B — гибридный AWS:** Dev/QA/Demo остаются на существующих VM, staging и production в отдельных AWS-аккаунтах, платные managed RDS MySQL Multi-AZ, SQS, **ElastiCache Redis OSS**, Windows EC2 ASG, AWS Network/VPN account, централизованные Security/Log Archive. **Cloud staging/prod CI/CD выполняет GitHub Actions с OIDC/STS**, а не TeamCity; локальный TeamCity не является облачным деплой-оркестратором. **Человеческий Client VPN** использует SAML 2.0 через Microsoft Entra ID; необязательный **Site-to-Site VPN** использует IPsec PSK/сертификаты, не SAML. VPN-доступ только до staging, к production — отдельные IAM/SSM роли.
 
-**Уточнение архитектуры от 2026-12-01:** отдельные AWS-аккаунты Network/VPN, Tooling, Security/Audit, Log Archive, Staging и Production. VPN даёт доступ только к staging по утверждённым маршрутам; к prod — через IAM/SSM. Подробнее: [диаграммы и сравнение](../../docs/architecture/03-variants-selfhosted-hybrid.md), [AWS/IaC](../../docs/architecture/04-aws-accounts-and-terraform.md), [FinOps модель](../../docs/finops/2026-12-cost-model.md). Цены иллюстративные, не утверждённые AWS котировки.
+## Почему рекомендуется B
+
+Около шести месяцев на hosted B2B pilot, исходно два sysadmin без эксплуатации клиентского продукта; managed DB/queue/cache сокращают платформенный операционный риск. Но цена AWS, нагрузка Windows, SAML Client VPN, Redis, LLM и логи требуют проверки по реальному sizing, а не только красивой схеме.
+
+## Обязательные эксплуатационные решения
+
+- Миграции БД по **Expand → Migrate → Switch → Contract**, с совместимостью N−1/N: старое приложение продолжает работать на новой расширенной схеме, rollback бинаря не требует rollback SQL.
+- Redis — **только ускоряющий слой**, не источник истины или дедупликации; его отказ не должен вызывать DB connection storm.
+- Observability — четыре **Golden Signals: Latency, Traffic, Errors, Saturation**, SLO/error-budget alerts и обязательные компоненты Redis/MySQL/queue/Client VPN.
+- **RTO/RPO, retention, стоимость AWS и совместимость Windows → Linux остаются гипотезами** до проверки.
+
+**Подробности:** [два варианта](../architecture/03-variants-selfhosted-hybrid.md), [VPN](../architecture/08-identity-and-vpn.md), [GitHub Actions и миграции](../architecture/09-github-actions-and-db-migrations.md), [Redis](../architecture/10-redis-role-and-failure.md), [Golden Signals](../architecture/05-observability-autoscaling.md), [FinOps](../finops/2026-12-cost-model.md), [решения GrillMe](../QUESTIONS.md).
