@@ -101,3 +101,10 @@
 | **TC-032** | Защищённый Diagnostics API, приватный Collector и cost/privacy budgets на S2+, без новой AWS нагрузки в S0 | Flood, PII leak, collector outage, cost-per-agent stress |
 
 **Приоритет:** S0 изучаем существующий клиент, S1 согласуем schema и privacy, S2 демонстрируем end-to-end на synthetic staging, S3 пилотируем малый scope, S4/S5 постепенно расширяем при подтверждённой стоимости. **Источники:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md), [SDD spec](../../specs/001-hosted-foundation/spec.md). Правовое основание обработки технических логов пользователя не считается автоматически полученным.
+
+
+## 9. Вариант A и B: контроль границ и выручки (предложение)
+
+**TC-033/034:** проверить режимы PDF, A1 paid self-hosted (платные DBA/support/backup/edge), A2 paid Hybrid AWS (RDS/SQS/ElastiCache/GHA) и B strict OSS (Linux/CI/OpenTofu/MySQL/Rabbit/Redis/AI inference self-hosted). Для A1/A2 external LLM допустим по privacy/стоимости, для B **запрещён сторонний managed LLM API**, пока бизнес не согласует исключение и не перестанет называть решение strict B.
+
+**Проверки:** S1 license/Windows Linux PoC + contract scope; S2 fault/load/self-LLM quality; S3 on-call/DR/SLA/cost gate, S4/S5 staged beta. Для B paid support/внедрение/обучение — **монетизация самой TempCompany**, не платная лицензия; не смешивать gross revenue и операционные расходы. [ARCH-OPTIONS](../architecture/13-paid-options-and-oss-economics.md), [TC-033/034](../../specs/001-hosted-foundation/spec.md). Всё DRAFT, NOT IMPLEMENTED.
