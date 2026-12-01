@@ -319,6 +319,22 @@
 
 **Архитектурный reference:** [ARCH-OPTIONS-002](../../docs/architecture/13-paid-options-and-oss-economics.md), [ARCH-STAGES](../../docs/architecture/11-stage-aware-architecture.md), [FinOps](../../docs/finops/2026-12-cost-model.md), [план по стадиям](../../docs/roadmap/00-year-plan.md).
 
+## Уточнения ревью: текущая поставка и объективный gate hosted
+
+### TC-035 — Self-service Windows Dev/QA/Demo до AWS
+
+- **Дано:** исходные Windows VM, TeamCity artifact, Jira/RDP ожидание 1–2 дня.
+- **Когда:** Dev инициирует свой deploy, QA выбирает проверенную сборку, Demo owner утверждает окно.
+- **Тогда:** TeamCity разворачивает immutable artifact с конфигурацией стенда, проверяет smoke, ведёт audit и откатывает к предыдущей совместимой версии; роль QA не может менять Dev/Demo/Prod. Jira не требует ручного RDP исполнителя.
+- **Оракул S1:** QA самостоятельно install и rollback одной сборки; negative RBAC, failure/smoke tests; lead time от artifact ready до healthy environment сравнивается с baseline 1–2 дня. NOT RUN. [Процесс](../../docs/architecture/14-legacy-windows-delivery.md).
+
+### TC-036 — Исторический RCA и воспроизводимый fault gate
+
+- **Дано:** клиентский инцидент уже завершён; часть доказательств может быть утрачена.
+- **Тогда S0:** симптом, гипотезы, evidence/confidence и неизвестное записаны, P0 privacy/rotation/restore закрыты; отсутствие старых логов не блокирует S1.
+- **Когда S2:** synthetic burst с известными IDs и повторами, MySQL down 15–20 мин.
+- **Тогда:** ACK только после durable enqueue; после восстановления сверяем ACK IDs с MySQL, нет пропусков/дублей в этом тесте, backlog drain до согласованного порога, alert назначенному дежурному. Переполнение — явный неуспех, PITR/replay отдельно. NO-GO S3 при провале. NOT RUN.
+
 ## Тестовый профиль и ограничения
 
 - **Базовый тест:** 1 млн событий за час в выбранной модели batch/concurrency; также отдельный тест бурстов, а не подмена events/s числом HTTP RPS.
