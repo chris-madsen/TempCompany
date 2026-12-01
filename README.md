@@ -13,9 +13,9 @@
 
 **Бизнес-задача:** за ~6 месяцев запустить первый hosted B2B, в течение года подготовить freemium B2C с целью ~100 000 активных пользователей. Бюджет на инфраструктуру — несколько тысяч долларов в месяц.
 
-**Рекомендация:** выбрать для пилота **B — Hybrid AWS** (существующие Dev/QA на собственных VM, Staging и Production в отдельных AWS-аккаунтах). Предложить честную альтернативу **A — Self-hosted OSS** (все компоненты на VM и собственная ответственность за HA/queue/DB). Первым исправлять **инцидент, secrets, персональные данные, backup/restore и отсутствие диагностируемости**, не начинать с EKS/полного переписывания.
+**Рекомендация:** для первого ограниченного hosted B2B pilot выбрать **A2 — платный Hybrid AWS**, сохранив существующие Dev/QA VM. Рассмотреть **A1 — платные сервисы при Self-hosted OSS runtime** (контракт DBA/on-call/offsite backup, внешний LLM API). **B — полностью Open Source** на самостоятельно обслуживаемых Linux VM и с собственным OSS LLM inference: полноценная альтернатива, но с высоким риском сроков/эксплуатации. **Везде используем оригинальную маркировку PDF работодателя:** A = платные сервисы (A1/A2), B = OSS. Сначала — инцидент, secrets, PII, backup/restore и наблюдаемость, не Kubernetes и микросервисы ради архитектуры.
 
-**Примечание к обозначениям:** здесь **A = Self-hosted OSS, B = Hybrid AWS** по просьбе кандидата. В исходном PDF работодателя **A = платные сервисы, B = OSS**; перед сдачей это необходимо вернуть к обозначениям задания.
+**Практика — IaC:** в резюме описаны повторно используемые AWS CDK компоненты для multi-account среды и сокращение развёртывания нового окружения **с недель до часов**. Поэтому выбираю воспроизводимый provisioning и CI/CD вместо ручных операций на VM; это опыт проектирования платформы, а не утверждение о развёрнутом TempCompany.
 
 ## 2. Что в числах: Capacity / System Design
 
@@ -31,9 +31,9 @@
 
 **Вывод:** сначала измерить concurrent agents, p95 batch size, bytes/event, SQL writes/s, p95 latency и retention; потом выполнить load/chaos test. Нельзя утверждать, что два EC2 и RDS уже выдержат 100 000 пользователей. [Полная модель и проверка полноты System Design](docs/architecture/00-capacity-and-system-design-checklist.md).
 
-## 3. Целевая логическая архитектура (только S3: B2B pilot, НЕ S0–S2)
+## 3. Целевая логическая архитектура A2 (S3 B2B pilot; НЕ S0–S2)
 
-**Диаграмма ниже — состояние после S2 acceptance, на стадии S3.** S0: 4 исходные VM без AWS, S1: AWS bootstrap без workload, S2: staging Single-AZ с Redis/Client VPN, S3: AWS Prod 2AZ, S4: B2C beta, S5: масштабирование только по замерам. [Отдельные схемы S0–S5](docs/architecture/11-stage-aware-architecture.md).
+**Диаграмма ниже — платный A2 AWS после S2 acceptance, на стадии S3.** Для A1/B VM+RabbitMQ/MySQL/Redis диаграммы и OSS inference см. [ARCH-OPTIONS](docs/architecture/13-paid-options-and-oss-economics.md). S0: 4 исходные VM без AWS, S1: AWS bootstrap без workload, S2: staging Single-AZ с Redis/Client VPN, S3: AWS Prod 2AZ, S4: B2C beta, S5: масштабирование только по замерам. [Отдельные схемы S0–S5](docs/architecture/11-stage-aware-architecture.md).
 
 ```mermaid
 flowchart LR
@@ -60,23 +60,23 @@ flowchart LR
 
 **Ссылки:** [DDD/C4/DFD](docs/architecture/02-ddd-and-dfd.md), [AWS Multi-Account и IaC](docs/architecture/04-aws-accounts-and-terraform.md), [Entra SAML Client VPN](docs/architecture/08-identity-and-vpn.md), [GitHub Actions + совместимые DB migrations](docs/architecture/09-github-actions-and-db-migrations.md), [Redis и отказоустойчивость cache](docs/architecture/10-redis-role-and-failure.md).
 
-## 4. Сравнение двух вариантов
+## 4. Два варианта задания: A платный (A1/A2) и B Open Source
 
-| Критерий | A: Self-hosted OSS | B: Hybrid AWS (рекомендуемый для pilot) |
-| --- | --- | --- |
-| Dev/QA | Свои VM | Свои VM |
-| Staging, Production | Свои VM/разные сегменты | AWS: разные accounts и VPC |
-| База | Self-managed MySQL Cluster + restore | RDS MySQL Multi-AZ/PITR |
-| Очередь | RabbitMQ quorum + DLQ | SQS Standard + DLQ |
-| Redis | Redis OSS 8 AGPLv3, primary/replica + Sentinel | ElastiCache for Redis OSS, prod Multi-AZ / separate stage |
-| VPN / SSO | Самостоятельный VPN/SSO с Entra при необходимости | AWS Client VPN + SAML Entra для людей; Site-to-Site IPsec опционально |
-| Cloud CI/CD | OSS CI (Forgejo/Jenkins) | GitHub Actions OIDC + AWS IAM, Environments approvals |
-| Миграции MySQL | Expand/Migrate/Switch/Contract с N−1/N | Те же совместимые миграции, отдельный DB gate |
-| Наблюдаемость | Prometheus/Grafana/Loki/Alertmanager | CloudWatch + OTel/ALB/RDS/SQS |
-| Главная цена выбора | DBA/HA, патчи, on-call, Linux .NET PoC | Windows/RDS/ALB/NAT/TGW, security/edge, vendor lock-in |
-| Отказ | Сложный собственный failover | Managed availability, но кодовые/tenant/SQL failures остаются |
+**Это два режима финансирования/эксплуатации из PDF, но три технические реализации.**
 
-**Self-hosted OSS блокируется**, если конкретный Windows Service содержит непереносимые Windows-only зависимости: нельзя честно обещать Linux без PoC. В обоих вариантах нужна автоматизация деплоя, изоляция tenant и проверяемый recovery. [Диаграммы двух вариантов](docs/architecture/03-variants-selfhosted-hybrid.md).
+| | **A1 — paid Self-hosted OSS** | **A2 — paid Hybrid AWS (выбор)** | **B — strict OSS** |
+| --- | --- | --- | --- |
+| Dev/QA и rollout | Собственные/арендованные VM, Linux PoC, внешний contract support | Dev/QA VM остаются, AWS Stage S2, Prod S3 | Свои/unmanaged Linux VM, OSS инструменты |
+| DB / queue / Redis | MySQL Community + RabbitMQ quorum + Redis OSS, own HA **с платной DBA/on-call/backup поддержкой** | RDS MySQL Multi-AZ + SQS/DLQ + ElastiCache Redis Multi-AZ | MySQL Community + RabbitMQ quorum + Redis OSS 8 AGPLv3, всё self-operated |
+| CI/CD и identity | Коммерческие или OSS tools, paid SLA/VPN допускается | GitHub Actions OIDC, AWS IAM/SSM, Entra Client VPN Stage-only | Forgejo/Jenkins + OpenTofu/Terragrunt, WireGuard/OSS IdP; **без SaaS CI** |
+| AI | External paid LLM API | External paid LLM API | **Self-hosted OSS inference** и проверенная лицензия AI-модели; no external managed LLM |
+| Мониторинг и защита | OSS telemetry + по выбору paid monitoring/WAF | CloudWatch, WAF/Cloudflare, GuardDuty/Security Hub | Prometheus/Grafana/Loki/OSS WAF, собственные SRE |
+| Как платим | VM + external support/backup/edge/LLM + часы команды | AWS bill + LLM + support + WAF/security | VM/storage/bandwidth, инженеры/доступное CPU/GPU; **никаких paid licenses/managed services** |
+| Главная слабость | Оплачиваемый SLA не решает ошибки TempCore и сложность Rabbit/MySQL HA | Бюджет, AWS зависимость, Windows/.NET refactor | Linux Windows Service PoC, лицензирование, self-host LLM GPU/cost/quality и ночной on-call |
+
+**У B есть модель выручки, несмотря на OSS:** подписки на техническую поддержку/SLA, внедрение и миграция, обучение, интеграции, B2C freemium на собственных OSS-серверах. Эти услуги **продаём клиентам**, но не покупаем managed-базу/облачный LLM для B. До подтверждения лицензии TempCore нельзя обещать открытие кода продукта; open source platform и open source самого продукта — разные решения. [Подробная экономика, диаграммы и S0–S5 по каждому пути](docs/architecture/13-paid-options-and-oss-economics.md).
+
+**Практика — эксплуатация:** из CV известно руководство IaC-группой пяти инженеров. Поэтому фиксирую ответственность .NET, платформы, sysadmins и release owner и не назначаю фиктивное круглосуточное дежурство одному DevOps.
 
 ## 4.1. Desktop Agent и GenAI Observability — по стадиям
 
@@ -98,17 +98,21 @@ flowchart LR
 
 **Well-Architected:** оценены все шесть pillars, но официальный AWS Tool и фактические runtime evidence **NOT RUN**. [WAFR gap review](docs/architecture/07-aws-well-architected-review.md).
 
-## 6. Стоимость по стадиям (иллюстративно, не AWS Quote)
+## 6. Экономика по стадиям и первый доход B
 
-| Стадия | Вариант B: Hybrid AWS | Модель расходов |
-| --- | --- | ---: |
-| S0 (W1–2) | Только существующие on-prem VM, AWS workloads нет | **$0 новых AWS compute**; работа/backup отдельно |
-| S1 (W3–8) | AWS Organizations + security/log bootstrap, без EC2/RDS/Client VPN | **Не оценено:** CloudTrail/Config/GuardDuty usage |
-| S2 (M3–4) | Staging Single-AZ с Redis и Client VPN напрямую в staging VPC | **≈$835.85/мес** без резерва (условная модель) |
-| S3 (M5–6) | Stage + Prod 2AZ HA, **без необязательных TGW/Site-to-Site** | **≈$3 145.45/мес**, или **$3 931.81** с резервом 25% |
-| S4/S5 (M7–12) | B2C beta → measured scale | **Не оценено** без DAU/concurrency, bytes/event и LLM tokens |
+| Стадия | A2 — Hybrid AWS (пример, НЕ ценовая котировка) | A1 — paid VM | B — OSS VM |
+| --- | --- | --- | --- |
+| S0 (W1–2) | $0 новых AWS compute, текущие VM | Общие P0 расходы на восстановление и безопасность | Текущие VM **ещё не OSS target** |
+| S1 (W3–8) | AWS bootstrap/IAM/CloudTrail: **не оценено** | PoC Linux + paid SLA provider selection | OSS license, Linux PoC, CI и inference feasibility |
+| S2 (M3–4) | ≈**$836/мес** staging с Client VPN (условно) | Linux VM staging+support, котировки нет | Linux VM staging+свой LLM PoC, котировки нет |
+| S3 (M5–6) | ≈**$3 145/мес** база; ≈**$3 932/мес** с 25% резервом до ряда затрат | VM/backup + контракт DBA/SRE + external LLM | VM/backup/штат/дежурство + local LLM CPU/GPU; старый VM TCO неполный |
+| S4–S5 (M7–12) | Beta→scale по реальной нагрузке и AI tokens | Support tiers + B2C по факту | OSS support revenue + внедрение + B2C freemium; реальные unit economics неизвестны |
 
-**Историческая модель $4 099** включала дополнительные TGW/Site-to-Site, удалённые из default S3. При условных новых расходах WAF/security +$500/мес S3 с резервом будет **≈$4 557/мес**, без LLM. Поэтому ни один из этих ориентиров не является подтверждением бюджета. Нужен региональный AWS Pricing Calculator и выбор Cloudflare или AWS WAF до S3 gate. [Полная FinOps модель](docs/finops/2026-12-cost-model.md).
+**У A2 модельная смета неполная** (WAF, некоторые security charges, LLM, EBS и фактический egress); реальную цену надо считать в AWS Pricing Calculator и утверждать бюджет **до S3 pilot**. У A1/B коммерческих предложений нет, сравнивать «OSS бесплатно» с облачным счётом некорректно. Для B прежде всего доказать стоимость собственного LLM inference.
+
+**Пример монетизации B (иллюстрация, НЕ прогноз):** если 40 из 200 клиентов приобретут поддержку за $300/мес, выручка $12 000/мес до 24×7 on-call, инженеров, AI inference и железа. Не смешивать выручку с прибылью. [Монетизация B и ограничения лицензий](docs/architecture/13-paid-options-and-oss-economics.md#4-монетизация-b-oss--бесплатно-для-клиентов), [FinOps модель](docs/finops/2026-12-cost-model.md).
+
+**Практика — FinOps:** в CV описано сокращение расходов AWS в проектах до **40–50%**. Поэтому не покупаю capacity из формулы «100 000 пользователей»: сначала p95 batch size/concurrency, hot data retention, LLM cost/tenant, затем rightsizing и проверка SLO.
 
 ## 6.1. Независимые ревью и изменения архитектуры
 
@@ -129,8 +133,8 @@ flowchart LR
 
 ## 8. Самокритика и подтверждённый опыт
 
-**Слабые места:** TempCore нельзя выделить без изменения кода; исходный RPS неизвестен; SQS не гарантирует exactly-once; RDS Multi-AZ не лечит SQL saturation; при восстановлении старой DB копии может потребоваться независимый replay-журнал для zero-loss; архитектура 100k и LLM бюджет пока не доказаны.
+**Слабые места:** B strict OSS дополнительно требует Linux/.NET portability, OSS CI/IaC/WAF/IdP и собственный LLM inference; A1 платный DBA/SRE всё равно не убирает операционный риск; A2 cloud cost и API dependencies. TempCore нельзя выделить без изменения кода; исходный RPS неизвестен; SQS не гарантирует exactly-once; RDS Multi-AZ не лечит SQL saturation; при восстановлении старой DB копии может потребоваться независимый replay-журнал для zero-loss; архитектура 100k и LLM бюджет пока не доказаны.
 
-**Врезки из CV:** (1) Multi-account AWS на повторно используемых AWS CDK компонентах — развёртывание сред сокращено с недель до часов. (2) В проектах снижал AWS расходы до 40–50%, поэтому бюджет нужно проверять по workload, а не по числу users. (3) Координировал IaC-группу из пяти инженеров, поэтому разграничиваю ответственность .NET, DevOps и sysadmins. **Мои наиболее сильные компетенции — Infrastructure as Code (IaC), а также создание и использование AI-инструментов.** В IaC мой основной опыт — проектирование воспроизводимой облачной инфраструктуры и её автоматизация с помощью AWS CDK, Terraform и сопутствующих инструментов. AI-инструменты я умею создавать и применять для решения инженерных задач. AWS-архитектура, CI/CD, Security и FinOps — смежные направления, в которых я применяю IaC. Microsoft Entra SSO и GitHub Actions подтверждены CV; внедрение обратно совместимых миграций и SAML VPN дополнительно уточнено кандидатом. Terraform и Ansible есть в опыте; Terragrunt здесь — обоснованное предложение, не выдуманный предыдущий production-опыт.
+**Три подтверждённые врезки из практики распределены выше по разделам IaC, операциям и FinOps.** **Мои наиболее сильные компетенции — Infrastructure as Code (IaC), а также создание и использование AI-инструментов.** В IaC мой основной опыт — проектирование воспроизводимой облачной инфраструктуры и её автоматизация с помощью AWS CDK, Terraform и сопутствующих инструментов. AI-инструменты я умею создавать и применять для решения инженерных задач. AWS-архитектура, CI/CD, Security и FinOps — смежные направления, в которых я применяю IaC. Microsoft Entra SSO и GitHub Actions подтверждены CV; внедрение обратно совместимых миграций и SAML VPN дополнительно уточнено кандидатом. Terraform и Ansible есть в опыте; Terragrunt здесь — обоснованное предложение, не выдуманный предыдущий production-опыт.
 
 **Полная актуальная архитектура:** [основной System Design](docs/architecture/00-full-system-design.md). **Архив только для истории:** [первая редакция до структурирования](docs/archive/2026-12-01-full-design.md). **Проектные навыки:** [GrillMe / Grill With Docs](.agents/SKILLS-SOURCE.md).
