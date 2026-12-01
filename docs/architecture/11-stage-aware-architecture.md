@@ -176,3 +176,21 @@ flowchart LR
 ## 9. Зависимые документы
 
 [README](../../README.md) · [A/B дизайн](03-variants-selfhosted-hybrid.md) · [VPN](08-identity-and-vpn.md) · [GHA/OIDC/SQL migrations](09-github-actions-and-db-migrations.md) · [Redis](10-redis-role-and-failure.md) · [Observability](05-observability-autoscaling.md) · [FinOps](../finops/2026-12-cost-model.md) · [Roadmap](../roadmap/00-year-plan.md).
+
+
+## 10. Независимый контур Client & GenAI observability — строго S0→S5
+
+[OBS-CLIENT-001](12-client-and-ai-observability.md) является source of truth для нового подконтура. Его **не следует рисовать как развёрнутую инфраструктуру в S0/S1**: существующий Time Tracker desktop agent собирает активность, но не доказано, что он уже использует OTel.
+
+| Stage | Где реально работает диагностика | Инфраструктурные изменения | Gate |
+| --- | --- | --- | --- |
+| **S0** | Существующие on-prem VM / клиентские Event Logs | **Никакого AWS/Collector**, inventory ошибок/локальных retries | Диагностика offline на synthetic data, классификация PII |
+| **S1** | Локальный PoC/CI | Версионируем diagnostics schema, SDK contract, bounded buffer, privacy allowlist; **нет AWS runtime** | Offline fail-open, redaction unit tests |
+| **S2** | **Staging AWS account** | Route \`/api/diagnostics\` за **имеющимся ALB** + private Collector/backend; OTel traces ingress→SQS→DB, GenAI token/cost | DO-01—DO-06, нет прямого public OTLP, stage-only data |
+| **S3** | **Production AWS account**, только B2B pilot tenants | Отдельный prod diagnostics endpoint, ограниченная telemetry и sampled traces, on-call sync health, AI latency/tokens/cost | Privacy owner + cost approval, fail-open при остановке Collector |
+| **S4** | Те же prod сервисы, ограниченные B2C когорты | Более точные health/version counters, policy-controlled support diagnostics, synthetic quality evals | Не нарушены privacy и себестоимость tenant |
+| **S5** | Существующий prod контур, size по реальным cohort metrics | Cardinality limits, sampling, retention, capacity по telemetry RPS/GB, **без обязательного нового AWS аккаунта** | 100k stress telemetry cost, privacy deletion, SLO tests |
+
+**Self-hosted A:** такие же требования и стадии, но private OSS Collector → Prometheus/Grafana/Loki/Tempo на собственных VM; никаких управляемых AWS-сервисов в строгом OSS варианте.
+
+**Trace context не равно аутентификации.** HTTP \`traceparent\` только после validation; SQS связать через server-owned context/Span Links и stable batch_id. Не отправлять в диагностику raw URL/окна/LLM prompts. Ошибка diagnostics **не блокирует** бизнес ingest.
