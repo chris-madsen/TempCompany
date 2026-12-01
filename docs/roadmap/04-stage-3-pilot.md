@@ -4,7 +4,11 @@
 
 ## Реальная архитектура стадии
 
-**Впервые появляется Hosted Production AWS:** независимый Prod account/VPC, две AZ для app и управляемой DB/Redis HA. Network account/TGW не покупаем, если нет нужды в multi-VPC transit; инженеры в Prod через IAM Identity Center/SSM, а не офисный VPN. Схема [ARCH-STAGES §5](../architecture/11-stage-aware-architecture.md). Pilot — **несколько B2B tenants**, не архитектура на 100k одновременно активных агентов.
+**Только для A2 впервые появляется Hosted Production AWS:** независимый Prod account/VPC, две AZ для app и управляемой DB/Redis HA. Network account/TGW не покупаем, если нет нужды в multi-VPC transit; инженеры в Prod через IAM Identity Center/SSM, а не офисный VPN. Схема [ARCH-STAGES §5](../architecture/11-stage-aware-architecture.md). Pilot — **несколько B2B tenants**, не архитектура на 100k одновременно активных агентов.
+
+## Развилки A1 / A2 / B на этой стадии
+
+**Путь A1/A2/B:** **A1** — self-managed OSS VM HA на независимых hosts, paid DBA/on-call/offsite backup/edge и внешний LLM API; **A2** — описанный ниже AWS Prod 2AZ с RDS/SQS/ElastiCache/GHA/GuardDuty и внешним LLM; **B** — тот же класс self-hosted OSS HA, **но без paid managed dependencies** и с **собственным OSS inference** (GPU/CPU+модель по лицензии). **NO-GO для B**, если Linux compatibility, 24×7 DBA/SRE, local LLM quality/cost и restore не проверены. [Подробности](../architecture/13-paid-options-and-oss-economics.md).
 
 ## Deliverables
 
