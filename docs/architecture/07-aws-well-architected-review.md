@@ -102,3 +102,17 @@ flowchart LR
 
 
 **Дополненная оценка Well-Architected (2026-12-01):** Redis ElastiCache OSS в production должен иметь Multi-AZ failover, staging может быть Single-AZ с согласованным риском; при отказе кэша bounded MySQL fallback предотвращает повторный connection saturation. Golden Signals по клиентским путям + error budget burn alerts обязательны. Site-to-Site IPsec и Client VPN SAML Entra — разные механизмы. Бюджет пилота пересчитан в [FinOps](../finops/2026-12-cost-model.md), исторический all-options прогноз ≈$4 099/мес; новый staged default S3 ≈$3 932/мес с 25% резервом до WAF/LLM/security и без необязательных TGW/Site-to-Site. Бюджет **НЕ утверждён**.
+
+
+## 10. Поперечный риск: клиентская observability и GenAI
+
+[OBS-CLIENT-001](12-client-and-ai-observability.md) относится к нескольким pillars:
+
+- **Operational Excellence:** sync health на клиенте → безопасная корреляция request/queue/DB, measurable SLO, support diagnostics.
+- **Security:** privacy allowlist/retention, отсутствие raw URL/окон, prompt content, tenant auth, недоверенный traceparent, Collector не доступен из интернета напрямую.
+- **Reliability:** diagnostics failure не блокирует основную activity ingestion, локальный buffer diagnostics ограничен и уступает бизнес-очереди.
+- **Performance:** нагрузка диагностического потока считается отдельно от events/hour (100k online × 1/300 сек ≈333 доп. RPS, если выбран отдельный heartbeat).
+- **Cost Optimization:** sampling, cardinality и retention, расходы CloudWatch/Collector/Storage и AI report cost/tenant.
+- **Sustainability:** не экспортировать миллионы однотипных успешных logs и 100% traces.
+
+**Stage evidence:** S0 только local inventory; S1 schema/PoC; S2 synthetic Staging; S3 pilot-only Prod; S4 beta cohorts; S5 measured capacity/FinOps. **Реальные Well-Architected Tool review и испытания пока не выполнены.**
