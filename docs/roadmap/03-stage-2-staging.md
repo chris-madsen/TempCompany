@@ -16,6 +16,12 @@
 - [ ] Испытать Cloudflare WAF **или** AWS WAF на ALB в staging, test origin bypass/agent 429 без CAPTCHA; DAST OWASP ZAP в staging + negative tenant tests. [SEC-001](../architecture/06-security-devsecops.md).
 - [ ] Проверить encrypted backups/restore и C# security policies, отчёты CI evidence.
 
+## Клиентская и GenAI observability — стадия 03
+
+**S2: только AWS Staging с synthetic data.** За действующим ALB — authenticated `/api/diagnostics` + private OTel collector (не public OTLP). Проверить client attempt→ingress→SQS→consumer→MySQL, retry/span link, invalid traceparent, flood, PII redaction, collector outage. GenAI server spans: model, latency, errors, tokens, cost без raw prompts. **Gate:** DO-01—DO-06, первичная cost-per-agent оценка; не обещать staging HA. **TC-029—032.**
+
+**Детали и acceptance:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md). **Статус:** NOT STARTED / NOT TESTED.
+
 ## Gate
 
 **Владелец:** .NET lead/QA/DevOps. **Успех:** ACK only after durability; отсутствие дублей при повторах; корректные ошибки при недоступности очереди; не теряются подтверждённые события в оговорённом тесте; тест выполняется на согласованном AWS Staging, без замены целевой платформы. Показаны SQL + telemetry + алерты. **Если не выполняется:** no prod. **Статус:** NOT RUN.
