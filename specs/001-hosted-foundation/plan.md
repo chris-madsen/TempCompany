@@ -91,11 +91,11 @@ AI jobs формируют отчёты вне критического пути
 | Monitoring | Prometheus/Grafana/Loki/Alertmanager, **4 Golden Signals** | CloudWatch/OTel, **4 Golden Signals, SLO burn rates** |
 | Responsibility | Команда владеет DB/queue/cache/backup/failover целиком | Managed DB/queue/cache снижает infra operations, код и корректность на команде |
 
-**Рекомендация B:** за шесть месяцев и малой командой managed-сервисы могут снизить риск, но AWS-смета с Redis+Client VPN пересчитана примерно на $4,1 тыс./мес с 25% резервом **по условным ставкам**. Если бюджет меньше — пересматриваем scope и расчёты; нельзя незаметно выключить HA/security. Вариант A возможен только после Linux compatibility PoC и доказательства OSS-лицензирования.
+**Рекомендация B:** за шесть месяцев и малой командой managed-сервисы могут снизить риск, но историческая AWS-смета c Redis+Client VPN+ненужными TGW/Site-to-Site оценивалась в $4,1 тыс./мес; новый staged вариант без TGW/Site-to-Site ≈$3,93 тыс./мес с 25% резервом **по условным ставкам**, до WAF/LLM. Если бюджет меньше — пересматриваем scope и расчёты; нельзя незаметно выключить HA/security. Вариант A возможен только после Linux compatibility PoC и доказательства OSS-лицензирования.
 
 **Критический эффект Redis:** он повышает производительность чтения, но **не** durable queue, не основной storage и не гарантия идемпотентности; при miss storm fallback на MySQL ограничен.
 
-**Официально:** SQS Standard at-least-once, MySQL Multi-AZ standby failover без read scaling, AWS Client VPN SAML поддерживается, Site-to-Site IPsec SAML не поддерживает. [Подробный Entra VPN](../../docs/architecture/08-identity-and-vpn.md), [CI и миграции](../../docs/architecture/09-github-actions-and-db-migrations.md), [Redis](../../docs/architecture/10-redis-role-and-failure.md), [Golden Signals](../../docs/architecture/05-observability-autoscaling.md).
+**Официально:** SQS Standard at-least-once, MySQL Multi-AZ standby failover без read scaling, AWS Client VPN SAML поддерживается, Site-to-Site IPsec SAML не поддерживает. [Подробный Entra VPN](../../docs/architecture/08-identity-and-vpn.md), [архитектура по стадиям](../../docs/architecture/11-stage-aware-architecture.md), [CI и миграции](../../docs/architecture/09-github-actions-and-db-migrations.md), [Redis](../../docs/architecture/10-redis-role-and-failure.md), [Golden Signals](../../docs/architecture/05-observability-autoscaling.md).
 
 ## 6. Предварительная экономика и критерий выбора
 
