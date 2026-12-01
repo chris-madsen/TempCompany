@@ -2,6 +2,10 @@
 
 **Статус:** NOT STARTED · **Цель:** ограниченная проверка freemium и unit economics после успеха B2B. [Годовой план](00-year-plan.md).
 
+## Реальная архитектура стадии
+
+Расширяем **уже работающую S3 Prod инфраструктуру**, а не создаём безусловно новые AWS accounts, TGW, Kubernetes или второй регион: freemium identities, per-user/per-tenant quotas, rate/fairness, AI cost isolation. Возможно, потребуется отдельная retry-safe AI jobs queue. Новая география/архитектурная cell — **только при конкретном доказанном bottleneck**. [ARCH-STAGES §6](../architecture/11-stage-aware-architecture.md).
+
 ## Deliverables
 
 - [ ] Утвердить продуктовые тарифы/квоты, доступ и модель отдельных пользователей/команд, право на удаление/экспорт данных и retention.
