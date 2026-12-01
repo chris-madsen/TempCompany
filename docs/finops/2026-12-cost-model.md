@@ -54,6 +54,26 @@
 
 **SQS request-volume** не следует из events/hour: если агент пачкой пишет 100 событий, может быть один message per batch; если каждое событие — отдельное сообщение, объём requests на порядки выше, плюс длительность хранения и payload constraints. В расчет 20 млн — только иллюстрация.
 
+## 2.1. Аудит пропущенных статей: безопасность, edge и B2C
+
+**Пересчёт арифметики:** 19 строк базовой таблицы суммарно дают **2 891,25 USD**; резерв 25% — **722,81**; вместе **3 614,06 USD**. Это арифметически верно. Но правильная сумма ≠ подтверждённая стоимость AWS.
+
+**Не включены явно или недостаточно определены:** Cloudflare subscription / AWS WAF Web ACL, managed rules/rate requests и WAF logging; GuardDuty per-account usage и protection plans, Security Hub CSPM/Inspector/Config rules; централизованные CloudTrail/S3 data events; Windows EC2 EBS root volumes и snapshots; ALB/IPv4 usage, VPC endpoints, KMS/API requests; нагрузка NAT/TGW во время синхронизации, egress от LLM и traffic ingress/egress; дополнительное логирование tracing/metrics, subscriptions/security subscriptions; LLM token cost и оплату on-call. Некоторые пункты могут частично входить в резерв/общие security line, но **нет доказательства покрытия** — для расчёта их нужно отнести к конкретной строке без double counting.
+
+**Сценарий чувствительности, НЕ тариф Cloudflare/AWS:**
+
+| Неподтверждённая добавка к базовому $2 891,25 | Без резерва | С резервом 25% |
+| --- | ---: | ---: |
+| 0 (старая модель) | $2 891,25 | $3 614,06 |
+| +$200/мес (условный security+edge) | $3 091,25 | **$3 864,06** |
+| +$500/мес (условный security+edge) | $3 391,25 | **$4 239,06** |
+
+Приведённые суммы — **не рыночная цена** этих сервисов. Само наличие дополнительных расходов может вывести проект за психологический потолок «несколько тысяч $/мес». Поэтому до первого публичного endpoint — pricing decision: Cloudflare WAF **или** AWS WAF, выбранный tier/rules; GuardDuty включённые планы, логирование, egress, Windows EBS и один реальный AWS Pricing Calculator workbook. См. [SEC-001](../architecture/06-security-devsecops.md).
+
+**Масштабирование на 100 000 активных пользователей:** никакой линейной формулы $/user без concurrent ratio, batch size, bytes/event, hot retention, LLM reports/user и SQL profile. Отдельно оценить B2C cost per active user и 100k registered vs concurrent; документ [CAP-001](../architecture/00-capacity-and-system-design-checklist.md).
+
+**FinOps gate:** после каждого изменения архитектуры и WAF/GuardDuty профиля пересчитать таблицу. Production ramp запрещён, если forecast превышает approved cap и нет изменения бизнес-требований/бюджета.
+
 ## 3. Сценарии: экономия и риск превышения бюджета
 
 | Сценарий | Приблизительно $/мес | Что меняется |
