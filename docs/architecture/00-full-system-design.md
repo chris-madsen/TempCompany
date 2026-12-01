@@ -8,7 +8,7 @@
 > **Основной действующий архитектурный документ.** Здесь находятся функциональные и нефункциональные требования, допущения, расчёт нагрузки, потоки данных, инцидент, две альтернативные архитектуры, права и эксплуатация, миграция, acceptance criteria и границы решения. Детальные технические разделы — в отдельных файлах `docs/architecture/`, а [README](../../README.md) служит кратким входом. [Исходная историческая редакция](../archive/2026-12-01-full-design.md) сохранена без изменений.
 **Дата:** 1 декабря 2026 г.  
 **Основной фокус:** надёжный приём событий, ограничение области отказа, безопасная эксплуатация, воспроизводимые релизы.  
-**Рекомендация:** выбрать **вариант B — гибридный AWS** (существующие Dev/QA VM on-prem, Staging и Production в отдельных AWS accounts с managed services), а **вариант A — полностью self-hosted OSS** оставить альтернативой с большей эксплуатационной ответственностью.
+**Рекомендация:** выбрать **вариант A2 — платный Hybrid AWS** (существующие Dev/QA VM on-prem, Staging и Production в отдельных AWS accounts с managed services), а **вариант A — полностью self-hosted OSS** оставить альтернативой с большей эксплуатационной ответственностью.
 
 **Важно о маркировке:** для внутреннего проекта буквы A/B переставлены по просьбе кандидата. В исходном тестовом PDF работодателя **A=платные managed, B=полностью OSS**. Перед внешней сдачей вернуть исходную нумерацию, чтобы не возникло противоречия заданию.  
 **ИИ и методика:** ИИ использовался для анализа, технического редактирования на русском и подготовки документов. Для фиксации вопросов и доменных решений использована методология GrillMe / Grill With Docs. Сами решения остаются на согласовании: молчание вымышленного заказчика не означает принятия допущений; личный опыт не дополняется вымышленными достижениями.
@@ -146,48 +146,43 @@ Web API проверяет права пользователя внутри tena
 
 Если очередь недоступна, **ложный 202 не возвращаем**: агент хранит пачку локально и повторяет попытку позже. Если доступна очередь, но MySQL упала, новые подтверждённые сообщения должны ждать обработки, пока не истечёт ограничение хранения очереди.
 
-## 6. Два варианта реализации
+## 6. Вариант A (платные сервисы: A1 и A2) против B (строго OSS)
 
-**Архитектурный выбор:** основной для пилота — **B, Hybrid AWS**; допустимая альтернатива — **A, Self-hosted OSS**. Буквы внутренней редакции *не совпадают* с PDF работодателя. В обоих вариантах логический поток событий одинаковый: HTTPS ingress → durable queue → bounded idempotent consumer → MySQL, отдельно Web/API + Redis cache и асинхронные AI jobs. Это целевая модель, а не утверждение, что код TempCore уже разделён.
+**Маркировка совпадает с исходным PDF: A — платные/managed сервисы разрешены, B — полностью Open Source без платных лицензий и потребляемых managed-сервисов.** Вариант **A** представлен двумя инфраструктурными альтернативами: **A1 = self-hosted OSS runtime на VM с платным внешним сопровождением/backup/edge/LLM**, **A2 = Hybrid AWS managed**. Вариант **B** — self-operated OSS stack на unmanaged собственных или арендованных VM, включая **собственное LLM inference**. Для A1/A2 остаётся внешнее платное LLM API. Это **три конкурентных реализации двух бизнес-режимов** (A paid, B free-software), а не три варианта вместо двух.
 
-**Подробные диаграммы и разбор trade-offs:** [A/B deployment и AWS multi-account](03-variants-selfhosted-hybrid.md), [DDD и DFD](02-ddd-and-dfd.md), [AWS accounts / Terraform modules / Terragrunt](04-aws-accounts-and-terraform.md).
+**Полный набор диаграмм, стоимости, лицензий, монетизации B и стадий:** [ARCH-OPTIONS-002](13-paid-options-and-oss-economics.md). [S0–S5 архитектура](11-stage-aware-architecture.md) описывает, когда каждый компонент появляется; **нижеследующие диаграммы — только target S3**, не S0/S1. [DDD/DFD](02-ddd-and-dfd.md), [IaC](04-aws-accounts-and-terraform.md).
 
-### Вариант A — полностью self-hosted OSS на собственных/арендованных VM
+Общий ingest backbone: HTTPS ingress → durable queue → bounded idempotent consumer → MySQL, отдельно Web/API + Redis и отчёты AI. В S0 это всё ещё **единый Windows Service**, и разделить его без .NET PoC нельзя.
 
-| Потребность | Реализация | Риск и цена ответственности |
-|---|---|---|
-| Исполнение | Linux + .NET systemd, 2+ независимых узла **только после проверки Windows-зависимостей**; отдельные процессы ingestion/web/worker | PoC переносимости, ручная ответственность за ОС, capacity, HA |
-| Балансировка | 2× HAProxy, сетевой failover, TLS/WAF на OSS | Независимые физические fault domains и проверенный VIP/DNS |
-| Очередь | RabbitMQ 3× quorum + DLQ/retries | Самостоятельная настройка quorum, recovery и дисковых лимитов |
-| База | MySQL Community cluster/Group Replication или primary/replica после доказательства HA + независимые backup/binlogs | Failover, split-brain prevention, restore/lock и SQL tuning |
-| Redis | **Redis Open Source 8 AGPLv3**, primary+replica и Sentinel HA | ACL/TLS, eviction, cache-miss stampede guard, правовая проверка AGPL |
-| CI/CD | Forgejo/Jenkins, Ansible, Terraform/Terragrunt или OpenTofu после проверки совместимости лицензирования | Поддержка CI runners, артефактов, secrets |
-| Наблюдаемость | OpenTelemetry, Prometheus/Grafana/Loki/Alertmanager | Своя HA telemetry и дежурства; **Golden Signals/SLO без послаблений** |
-| Секреты | OpenBao/SOPS и ограниченные service identities | Unseal/rotation и доступность собственного хранилища |
-| Backup/PITR | Off-site encrypted backup + binlogs + регулярный restore drill | Нет managed RTO, всё должно быть доказано оператором |
-| Управление | Изолированный OSS VPN/IdP при необходимости | Не выдавать удалённую доступность за production IAM |
+### Вариант A1 — платные сервисы: Self-hosted OSS runtime + коммерческое сопровождение
+
+Оставляем MySQL Community, RabbitMQ quorum, Redis OSS HA, HAProxy, приложения и OTel на **собственных/арендованных VM**; не покупаем RDS/SQS/ElastiCache. **Платим за внешнюю экспертную/операционную услугу и SLA**: например, contracted DBA/дежурство, управляемое off-site backup-хранилище, DDoS/edge или коммерческий security/observability сервис, поддержка критичных OSS-компонентов. Остаётся внешний LLM API. «Self-hosted OSS» описывает, **где и каким ПО выполняется runtime**; оплачиваемые услуги делают вариант **A**, не B.
+
+| Платный компонент A1 | Зачем | Граница ответственности / риск |
+| --- | --- | --- |
+| DBA/HA support 8×5 или 24×7 по договору | Group Replication, slow queries, PITR, replays | Поставщик не исправит некорректный TempCore; график дежурств и реакция подтверждаются договором |
+| External off-site backup / DR service | Независимый failure domain от основных VM | Утечка PII, задержки восстановления, стоимость хранения и restore-упражнений |
+| Managed DDoS/WAF/monitoring (если выбран) | Edge-защита, alerts, меньше своих сервисов | SLA/lock-in, ложные 429 для агентов, защита origin |
+| External LLM API | Не поддерживать собственный GPU inference до B2C | Переменная стоимость, privacy/retention, внешние rate limits |
+
+**Stage A1:** S0 старые VM → S1 Linux/HA PoC и контрактный SLA → S2 self-hosted staging OSS с paid service integrations → S3 own-VM HA B2B pilot + проверенный подрядчик → S4/5 B2C по фактической нагрузке. Общий HA-runtime в A1 похож на B, но **операционную нагрузку частично покупаем**, вместо того чтобы полностью нести своими силами.
 
 ```mermaid
 flowchart LR
-  AG["Agents / Users"] --> HAP["HAProxy pair + TLS"]
-  HAP --> ING["Ingestion VM pool"]
-  ING --> Q[("RabbitMQ quorum + DLQ")]
-  Q --> WORK["Bounded idempotent workers"]
-  WORK --> DB[("MySQL Community cluster + off-site PITR")]
-  HAP --> WEB["Web/API VM pool"]
-  WEB --> CACHE[("Redis OSS 8 + Sentinel")]
-  CACHE -.->|"bounded cache miss"| DB
-  WEB --> DB
-  DB --> AI["Async AI worker"]
-  AI --> LLM["External LLM API"]
-  P["Prometheus/Grafana/Loki"] -.-> ING
-  P -.-> DB
-  P -.-> CACHE
+  AG["Agents / users"] --> LB["Self-hosted HAProxy / optional paid edge"]
+  LB --> APP["Linux VM: ingest and web"]
+  APP --> Q[("RabbitMQ quorum + DLQ")]
+  Q --> WORK["Bounded consumers"]
+  WORK --> DB[("MySQL Community cluster")]
+  APP --> RC[("Redis OSS HA")]
+  RC -.-> DB
+  DB --> AI["Async AI job"]
+  AI --> LLM["External paid LLM API"]
+  SUPPORT["Paid DBA/on-call/offsite backup service"] -.-> DB
+  SUPPORT -.-> Q
 ```
 
-**Блокер:** нельзя объявлять A полностью OSS, пока не выполнен Windows→Linux PoC и не проверены лицензии зависимостей. Два существующих sysadmin не становятся автоматически DBA/SRE, поэтому низкий VM-чек не равен низкому TCO. [Развёрнутый вариант A](03-variants-selfhosted-hybrid.md).
-
-### Вариант B — Hybrid AWS (рекомендуемый для первого hosted-пилота)
+### Вариант A2 — платные сервисы: Hybrid AWS (рекомендуемый для первого hosted-пилота)
 
 | Потребность | Реализация | За что платим / что остаётся рискованным |
 |---|---|---|
@@ -225,22 +220,58 @@ flowchart TD
   AUD["Security / Log Archive accounts"] -.-> ALB
 ```
 
-**FinOps:** прежний all-options расчёт с Redis, Client VPN и необязательными TGW/Site-to-Site — **$3 278,85/мес до резерва, $4 098,56 с резервом 25%**. **S3 default без TGW/Site-to-Site** по тем же условным ставкам — **$3 145,45/мес до резерва и $3 931,81 с резервом** (при включённом staging Client VPN). Для S0/S1/S2 и B2C действуют отдельные стадии и сметы в FinOps §0; WAF/LLM/security и реальные цены всё ещё требуют пересчёта. Это расчёт по *иллюстративным*, не проверенным AWS Pricing Calculator ставкам; объём B2C 100k отдельно не рассчитан. Нужна проверка AWS Pricing Calculator, фактического retention, VPN hours, Windows/RDS, security/edge и LLM, при превышении бюджета — пересмотр пилота/сервисных обязательств, а не скрытое отключение HA. [Подробная FinOps-модель](../finops/2026-12-cost-model.md).
+**FinOps A2:** прежний all-options расчёт с Redis, Client VPN и необязательными TGW/Site-to-Site — **$3 278,85/мес до резерва, $4 098,56 с резервом 25%**. **S3 default без TGW/Site-to-Site** по тем же условным ставкам — **$3 145,45/мес до резерва и $3 931,81 с резервом** (при включённом staging Client VPN). Для S0/S1/S2 и B2C действуют отдельные стадии и сметы в FinOps §0; WAF/LLM/security и реальные цены всё ещё требуют пересчёта. Это расчёт по *иллюстративным*, не проверенным AWS Pricing Calculator ставкам; объём B2C 100k отдельно не рассчитан. Нужна проверка AWS Pricing Calculator, фактического retention, VPN hours, Windows/RDS, security/edge и LLM, при превышении бюджета — пересмотр пилота/сервисных обязательств, а не скрытое отключение HA. [Подробная FinOps-модель](../finops/2026-12-cost-model.md).
 
 **Остаточные риски:** сложность изменений TempCore, DB hotspots, tenant isolation, cache stampede и зависимость от Redis, рост LLM расходов и событийного хранилища, delivery semantics SQS, единственный AWS region, бюджет на поддержку. GitHub Actions и Entra Client VPN улучшают управляемость, но не делают систему автоматически отказоустойчивой.
 
-### Общее сравнение и выбор
+### Вариант B — полностью Open Source, собственная эксплуатация
 
-| Критерий | A — Self-hosted OSS | B — Hybrid AWS (выбор) |
+| Потребность | Реализация | Риск и цена ответственности |
 |---|---|---|
-| Время до 6-месячного pilot | Высокий риск: Linux PoC, quorum/MySQL/Redis HA | Предпочтителен: managed queue/DB/cache, но нужен refactor TempCore |
-| Лицензии/сервисы | Не используются managed-сервисы, проверяется OSS совместимость | Оплачиваем AWS managed-сервисы |
-| Эксплуатация | HA/backup/patch/alerting полностью на команде | Managed часть платформы; application SRE и privacy остаются |
-| Стоимость | Низкий счёт за ресурсы не гарантирует низкий TCO | Относительно предсказуемый cloud bill с риском превышения |
-| Security | Собственные VPN/SSO/секреты/изоляция сетей | Multi-account, IAM/SSM, Entra SAML Client VPN только для staging |
-| Golden Signals / database contracts | Обязательны | Обязательны, CloudWatch/OTel и GitHub Actions gates |
+| Исполнение | Linux + .NET systemd, 2+ независимых узла **только после проверки Windows-зависимостей**; отдельные процессы ingestion/web/worker | PoC переносимости, ручная ответственность за ОС, capacity, HA |
+| Балансировка | 2× HAProxy, сетевой failover, TLS/WAF на OSS | Независимые физические fault domains и проверенный VIP/DNS |
+| Очередь | RabbitMQ 3× quorum + DLQ/retries | Самостоятельная настройка quorum, recovery и дисковых лимитов |
+| База | MySQL Community cluster/Group Replication или primary/replica после доказательства HA + независимые backup/binlogs | Failover, split-brain prevention, restore/lock и SQL tuning |
+| Redis | **Redis Open Source 8 под AGPLv3**, primary+replica и Sentinel HA | ACL/TLS, eviction, cache-miss stampede guard, правовая проверка AGPL |
+| CI/CD | Forgejo/Jenkins, Ansible, **OpenTofu + OSS Terragrunt** (не современный BUSL Terraform) | Поддержка CI runners, артефактов, secrets |
+| Наблюдаемость | OpenTelemetry, Prometheus/Grafana/Loki/Alertmanager | Своя HA telemetry и дежурства; **Golden Signals/SLO без послаблений** |
+| Секреты | OpenBao/SOPS и ограниченные service identities | Unseal/rotation и доступность собственного хранилища |
+| Backup/PITR | Off-site encrypted backup + binlogs + регулярный restore drill | Нет managed RTO, всё должно быть доказано оператором |
+| Управление | Изолированный OSS VPN/IdP при необходимости | Не выдавать удалённую доступность за production IAM |
 
-**Рекомендация:** B для ограниченного B2B pilot после устранения P0-инцидента, secrets/PII рисков и проверки восстановления. A — полноценная архитектурная альтернатива, а не декоративный вариант. Если допущения не выполняются, выбор пересматривается, а не объявляется готовым.
+```mermaid
+flowchart LR
+  AG["Agents / Users"] --> HAP["HAProxy pair + TLS"]
+  HAP --> ING["Ingestion VM pool"]
+  ING --> Q[("RabbitMQ quorum + DLQ")]
+  Q --> WORK["Bounded idempotent workers"]
+  WORK --> DB[("MySQL Community cluster + off-site PITR")]
+  HAP --> WEB["Web/API VM pool"]
+  WEB --> CACHE[("Redis OSS 8 + Sentinel")]
+  CACHE -.->|"bounded cache miss"| DB
+  WEB --> DB
+  DB --> AI["Async AI worker"]
+  AI --> LLM["Self-hosted OSS LLM inference на VM/CPU/GPU"]
+  P["Prometheus/Grafana/Loki"] -.-> ING
+  P -.-> DB
+  P -.-> CACHE
+```
+
+**Блокер B:** Windows→Linux PoC, OSS-лицензии CI/IaC/WAF/Redis, **отказ от внешнего LLM API в пользу self-hosted OSS inference** (OSS model/license/hardware verification). Если исходный код самого TempCore тоже должен быть открытым, это отдельно решает правообладатель. Сам факт арендованных unmanaged VM не нарушает B. Два существующих sysadmin не становятся автоматически DBA/SRE, поэтому низкий VM-чек не равен низкому TCO. [Развёрнутый вариант A](03-variants-selfhosted-hybrid.md).
+
+### Сопоставление трёх реализаций
+
+| Критерий | A1 — paid Self-hosted OSS | A2 — paid Hybrid AWS (первый выбор) | B — полностью OSS |
+| --- | --- | --- | --- |
+| Runtime | OSS на self-managed VM, контрактная поддержка/backup/edge | Windows EC2 + managed RDS/SQS/ElastiCache | OSS на self-managed Linux VM, OSS CI/IaC/IdP/WAF |
+| LLM | External API | External API | Self-hosted OSS inference; отдельный software/model/driver audit |
+| Команда DB/queue/Redis | Own ops + paid experts | Managed часть инфраструктуры, app SRE свои | Все HA/patch/restore/on-call собственные |
+| Где платим | VM + SLA/backup/edge + external LLM | AWS bill + Security/WAF + external LLM | VM/storage/bandwidth + собственные специалисты + compute inference, **без платных лицензий/managed** |
+| Главный блокер | Деньги за операционный SLA ≠ фактическая устойчивость | AWS bill может превысить бюджет и refactor TempCore обязателен | Linux Portability, лицензии инструментов и ОС, качество/стоимость local LLM |
+| Pilot за 6 месяцев | Реалистичность зависит от проверенного подрядчика и .NET PoC | **Предпочтительно** после измерений, DR/security/cost gates | Наибольший операционный риск; NO-GO без PoC и кадров |
+| Монетизация B | Не относится к режиму A1 | Не относится к режиму A2 | Paid OSS-support, внедрение/миграция, обучение, paid B2C tiers; [подробно](13-paid-options-and-oss-economics.md#4-монетизация-b-oss--бесплатно-для-клиентов) |
+
+**Рекомендация: A2 для ограниченного B2B pilot, A1 как платная self-hosted альтернатива при потребности в контроле VM, B как строгий OSS-путь после доказательства Linux/AI/операционной готовности.** Сроки и SLA не гарантируются документами. Цены A1 и B ещё не подтверждены коммерческими предложениями; A2 FinOps — только сценарный расчёт до WAF/LLM/security. Поддержка и freemium — предложенные продуктовые модели, их выручка не подтверждена.
 
 ## 7. Ответственность, права и дежурства
 
@@ -308,13 +339,13 @@ flowchart TD
 
 ## 12. Итог и структура защиты на собеседовании
 
-**Выбираю B — Hybrid AWS для первого hosted-релиза.** Он снижает эксплуатационные риски, пока команда устраняет реальное сцепление функций TempCore. Главное улучшение — не названия сервисов, а **надёжное подтверждение событий, управляемая асинхронная обработка, изоляция чтения и AI, наблюдаемость, проверяемое восстановление и понятные владельцы**.
+**Выбираю A2 — Hybrid AWS для первого hosted-релиза.** Он снижает эксплуатационные риски, пока команда устраняет реальное сцепление функций TempCore. Главное улучшение — не названия сервисов, а **надёжное подтверждение событий, управляемая асинхронная обработка, изоляция чтения и AI, наблюдаемость, проверяемое восстановление и понятные владельцы**.
 
 План выступления на 5–10 минут:
 1. **Проблема (1 мин):** от отдельных on-prem-инсталляций к общему production; понедельничный инцидент становится проблемой всех клиентов.
 2. **Допущения/цифры (1 мин):** 278 events/s ≠ 278 HTTP RPS; нужны concurrency, batch size, retention.
 3. **Архитектура/инцидент (3 мин):** ingress, durable queue, ограниченные consumers, идемпотентность, раздельные workloads, алерты/rollback.
-4. **A против B (2 мин):** B=managed снижает операционные риски, A=OSS добавляет собственный failover/on-call; Windows-совместимость — ограничение для A.
+4. **A против B (2 мин):** A1 платный self-hosted с поддержкой; A2 managed AWS; B strict OSS несёт собственный DB/queue/AI/on-call; Windows-совместимость — ограничение для A.
 5. **Первые шаги и слабости (1–2 мин):** security/backup/monitoring → CI/CD → ограниченный pilot; явно называем риски и границы.
 
 При изменении вводных:
