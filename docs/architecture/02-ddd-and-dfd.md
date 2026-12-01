@@ -126,7 +126,7 @@ sequenceDiagram
 
 Redis не образует самостоятельный доменный контекст. Сервис Insights/Activity Ledger остаётся владельцем истины в MySQL, а Redis содержит tenant-scoped короткоживущие агрегаты с TTL, versioned keys и invalidation после SQL commit. При ошибке Redis доступ к SQL ограничен по concurrency и circuit breaker, иначе cache stampede воспроизведёт понедельничное истощение соединений. Ни ACK, ни idempotency, ни durable DLQ не зависят от Redis.
 
-**Cloud CI/CD:** GitHub Actions OIDC в AWS, on-prem TeamCity только для старого Dev/QA процесса. **DB контракты:** Expand/Migrate/Switch/Contract с N−1/N совместимостью — это отдельный инфраструктурный/данный acceptance gate. [Документ реализации](09-github-actions-and-db-migrations.md).
+**Cloud CI/CD:** GitHub Actions OIDC в AWS, on-prem TeamCity для self-service deploy/rollback существующих Dev/QA/Demo с S1. **DB контракты:** Expand/Migrate/Switch/Contract с N−1/N совместимостью — это отдельный инфраструктурный/данный acceptance gate. [Документ реализации](09-github-actions-and-db-migrations.md).
 
 ## 6. Что сознательно не проектируем
 
