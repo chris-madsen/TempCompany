@@ -91,76 +91,41 @@ primary + replica + Sentinel")]
 - **Dev / QA / Demo** уже есть у компании; их автоматизируем и очищаем от конфиденциальных дампов, не переносим ради моды в AWS.
 - **Staging AWS** — изолированный аккаунт, аналогичная платформа с уменьшенными ресурсами для теста IAM, маршрутизации, deployment, SQS и RDS.
 - **Production AWS** — другой аккаунт, две AZ, отсутствие маршрута из офисной VPN по умолчанию, отдельные бюджеты, IAM и данные.
-- **Network/VPN AWS** — **AWS Client VPN с Microsoft Entra ID SAML для людей**; Site-to-Site IPsec только если нужен постоянный VM-to-VM link; маршруты через TGW **только в staging**, production IAM/SSM отдельно. См. [подробную спецификацию](08-identity-and-vpn.md).
-- **Tooling** и **Security/Log Archive** — отдельные роли, подробности в [04-aws-accounts-and-terraform](04-aws-accounts-and-terraform.md).
+- **Staging Client VPN (S2)** — **AWS Client VPN с Microsoft Entra ID SAML для людей** размещён в Staging account с VPC target subnet association, **без TGW**. Site-to-Site IPsec и Network account/TGW только при реальной multi-VPC или office VM routing необходимости, production IAM/SSM отдельно. См. [подробную спецификацию](08-identity-and-vpn.md).
+- **GitHub Actions OIDC** без обязательного Tooling account; **Security/Log Archive** — отдельные роли, подробности в [04-aws-accounts-and-terraform](04-aws-accounts-and-terraform.md).
 
-### AWS diagram — общий multi-account deployment
+### AWS diagram — S3 pilot, staged accounts без обязательного TGW
+
+Это **S3**, не состояние S0/S1. Разделение сред и их точная эволюция: [ARCH-STAGES](11-stage-aware-architecture.md).
 
 ```mermaid
 flowchart LR
-  USER["Агенты / клиенты\nИнтернет"] --> DNS["DNS / TLS"]
-  subgraph DC["Собственная инфраструктура компании"]
-    DEV["Dev VM / QA VM / Demo VM\nСинтетические данные"]
-    CI["TeamCity: только on-prem Dev/QA"]
-    EDGE["Корпоративный маршрутизатор"]
+  USER["Агенты / клиенты: Internet"] --> EDGE["Cloudflare WAF или AWS WAF"]
+  EDGE --> ALB["Prod account: ALB TLS 2AZ"]
+  subgraph PROD["Production AWS account / изолированная VPC"]
+    ALB --> ING["Windows EC2 Ingestion ASG"]
+    ALB --> WEB["Windows EC2 Web ASG"]
+    ING --> SQ[("SQS Standard + DLQ")]
+    SQ --> CON["Bounded idempotent consumers"]
+    CON --> DB[("RDS MySQL Multi-AZ")]
+    WEB --> CACHE[("ElastiCache Redis OSS Multi-AZ")]
+    CACHE -.->|"bounded miss"| DB
+    WEB --> DB
+    AI["AI jobs"] --> LLM["External LLM API"]
+    AI --> DB
   end
-  subgraph AWS["AWS Organizations — EU region, пример eu-central-1"]
-    subgraph NET["Network / VPN account"]
-      VPN["AWS Client VPN\nEntra ID SAML SSO"]
-      SITEVPN["Site-to-Site IPsec\nтолько при необходимости"]
-      TGW["Transit Gateway"]
-      VPN --> TGW
-      SITEVPN -.-> TGW
-    end
-    subgraph ST["Staging account — отдельная VPC"]
-      STVPC["Private EC2 TempCore / app"]
-      STQ[("SQS + DLQ")]
-      STDB[("RDS MySQL Single-AZ\nНе для отказоустойчивости!")]
-      STR[("ElastiCache Redis OSS\nStage single node")]
-      STVPC --> STQ --> STDB
-      STVPC --> STR
-    end
-    subgraph PR["Production account — своя VPC / 2 AZ"]
-      ALB["Internet-facing ALB + TLS"]
-      ASGI["Windows EC2 Ingest ASG\n2 AZ, On-Demand"]
-      ASGW["Windows EC2 Web ASG\n2 AZ, On-Demand"]
-      Q[("SQS Standard + DLQ\nSSE")]
-      CON["Idempotent consumers\nOn-Demand baseline"]
-      RDS[("RDS MySQL Multi-AZ")]
-      CACHE[("ElastiCache Redis OSS\nprimary + replica 2 AZ")]
-      AI["AI workers\nspot-capable only if retry-safe"]
-      BK["S3 archive + Backup/PITR"]
-      OBS["CloudWatch / alarms"]
-      ALB --> ASGI --> Q --> CON --> RDS
-      ALB --> ASGW --> RDS
-      ASGW --> CACHE
-      CACHE -.->|"miss / guarded DB fallback"| RDS
-      AI --> RDS
-      AI --> LLM["External LLM API"]
-      RDS -.-> BK
-      ASGI -.-> OBS
-      CON -.-> OBS
-    end
-    subgraph SEC["Security / Log Archive accounts"]
-      LOG["CloudTrail org trail\nS3 audit + security monitoring"]
-    end
-    subgraph TOOLS["Tooling account"]
-      IAC["Terraform / Terragrunt state & pipeline roles"]
-    end
+  subgraph ST["Staging AWS account / S2+"]
+    CVPN["Client VPN Entra SAML"]
+    STVPC["Staging VPC: EC2/SQS/RDS SingleAZ/Redis single node"]
+    CVPN -->|"direct VPC target subnets"| STVPC
   end
-  ENGINEER["Инженер"] -->|"SAML Entra + MFA"| VPN
-  EDGE -.->|"Опционально IPsec PSK, только staging CIDR"| SITEVPN
-  TGW -->|"RAM attachment, staging routes only"| STVPC
-  GH["GitHub Actions OIDC / STS"] -->|"Deploy roles + environment approval"| IAC
-  IAC -->|"STS assume role"| ST
-  IAC -->|"STS assume role + approval"| PR
-  DNS --> ALB
-  PR -.-> LOG
-  ST -.-> LOG
-  NET -.-> LOG
+  GH["GitHub Actions OIDC STS"] -->|"stage role"| STVPC
+  GH -->|"prod role + approval"| ALB
+  LOG["Security/Log Archive accounts"] -.-> PROD
+  DEV["On-prem Dev/QA + TeamCity"] -.->|"fixtures / Git source"| GH
 ```
 
-**Точность схемы:** internet-facing ALB не находится в private subnet; он расположен в public subnets двух AZ. EC2 и RDS в private subnets. Staging VPC подключена к TGW через attachment и разрешённые маршруты. VPN не получает доступ к production автоматически. IAM/SSM-путь управления production не требует сетевого peering c офисом. Межаккаунтный доступ развёртывания — STS assume role, не постоянные AWS access keys.
+**Точность схемы:** internet-facing ALB находится в public subnets двух AZ, EC2/RDS/Redis — в private subnets. Staging Client VPN нацелен **непосредственно** на Staging VPC (IAM SAML provider в том же AWS-аккаунте), Production не получает от него маршрутов. **В S1 нет app EC2/RDS и не оплачивается Client VPN**. Network account/TGW и Site-to-Site IPsec не входят в базовый S3 по умолчанию. OIDC/STS cloud deploy не требует офисной VPN.
 
 ### AWS diagram — Production VPC по зонам отказа
 
@@ -258,7 +223,7 @@ flowchart LR
 | --- | --- | --- |
 | Первый выход за 6 мес | Рискован из-за Linux PoC + HA MySQL/Rabbit | Реалистичнее при условии доработки TempCore |
 | RPO/RTO | Требует собственной архитектуры и учений | RDS Multi-AZ/PITR снижает нагрузку, но **не** гарантирует zero-loss |
-| Стоимость ресурсов | VM/диски/трафик; оценка отдельно | AWS счет за compute, RDS, NAT, TGW, VPN, логи |
+| Стоимость ресурсов | VM/диски/трафик; оценка отдельно | AWS счёт за EC2/RDS/Redis, сеть, security и опциональные VPN/TGW |
 | Операционная нагрузка | Выше: DBA, quorum, failover, CI/monitoring | Ниже инфраструктурная, остаётся кодовая и incident response |
 | 100 000 пользователей | Только после нагрузки/масштабирования | Только после нагрузки/масштабирования; 2 EC2 не гарантируют 3 333 RPS |
 | Изоляция Dev/Stage/Prod | Свои сегменты, VM и права | Разные AWS accounts и IAM, отдельная network policy |
