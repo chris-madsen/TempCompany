@@ -30,7 +30,7 @@
 
 ## 4. Целевое исправление (архитектурный уровень)
 
-~~~mermaid
+```mermaid
 flowchart LR
   A["Агенты"] --> G["Ingress: auth, tenant, batch limits"]
   G -->|"ACK после durable write"| Q[("Durable queue / журнал")]
@@ -42,7 +42,7 @@ flowchart LR
   DB -.-> OBS["Метрики и алерты"]
   Q -.-> OBS
   G -.-> OBS
-~~~
+```
 
 - **Delivery:** только после durable write в очередь API подтверждает пачку; consumer подтверждает сообщение после SQL commit. Повтор безопасен за счёт ключа (tenant, agent, event) + уникального ограничения и транзакционной записи.
 - **Isolation:** ingestion, web и AI выполняются в отдельных процессах с отдельным бюджетом DB connections, тайм-аутами, ограничением concurrency и backpressure.
