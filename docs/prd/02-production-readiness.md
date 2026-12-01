@@ -42,6 +42,21 @@
 | TC-016 | Как product owner, хочу прозрачную стоимость. | Отдельно видны затраты инфраструктуры, хранения, наблюдаемости, LLM и нагрузка на команду. |
 | TC-017 | Как команда, хочу понимать ошибки в архитектуре. | Инцидентный тест проверяет, что отказ БД не отключает приём до исчерпания очереди; превышение её лимита ведёт к честному отказу. |
 
+## 4.1. Дополнения к критериям приёмки по запросу 01.12.2026
+
+**Новые требования предложены, не согласованы:**
+
+| ID | Проверяемая потребность | Документ-основание |
+| --- | --- | --- |
+| TC-018 | Capacity на реальной batch/RPS/concurrency модели, а не только на events/hour | [CAP-001](../architecture/00-capacity-and-system-design-checklist.md) |
+| TC-019 | Autoscaling HTTP/consumers по сигналам нагрузки с защитным DB connection budget | [OBS-001](../architecture/05-observability-autoscaling.md) |
+| TC-020 | Cloudflare или AWS WAF с исключением обхода origin и проверенным desktop-agent API | [SEC-001](../architecture/06-security-devsecops.md) |
+| TC-021 | SAST/DAST/SCA/secret/IaC/SBOM и блокирующие CI gates | [SEC-001](../architecture/06-security-devsecops.md) |
+| TC-022 | AWS account guardrails, VPN only staging, CloudTrail/GuardDuty aggregation | [AWS IaC](../architecture/04-aws-accounts-and-terraform.md) |
+| TC-023 | Well-Architected, backup/SLO evidence и FinOps/LLM budget before B2C expansion | [Well-Architected](../architecture/07-aws-well-architected-review.md), [Roadmap](../roadmap/00-year-plan.md) |
+
+Тестовые сценарии и негативные проверки: [SDD spec](../../specs/001-hosted-foundation/spec.md). Годовые стадии не изменяют первоначальный срок ~6 месяцев для B2B: новые функции B2C и масштабирование к 100k ставятся после пилота и только при подтверждённых нагрузочных тестах.
+
 ## 5. Порядок устранения рисков
 
 1. **Немедленно:** прекратить использование необезличенных клиентских дампов в Dev/QA, ротировать секреты, создать независимые бэкапы и проверить restore; поставить базовые метрики БД/.NET; выяснить фактическую причину исчерпания соединений.
