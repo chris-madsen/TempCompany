@@ -1,10 +1,14 @@
-# Стадия 2 — Architecture & AWS Staging (месяцы 3–4)
+# Стадия 2 — Architecture & Staging (A1/A2/B) (месяцы 3–4)
 
 **Статус:** NOT STARTED · **Цель:** доказать архитектуру на нагрузке и отказах до запуска hosted. [Годовой план](00-year-plan.md).
 
 ## Реальная архитектура стадии
 
 **Единственный runtime AWS пока — Staging**, для синтетических данных и тестов. Entra ID SAML / AWS Client VPN размещается **непосредственно в аккаунте Staging** через VPC subnet association, **без обязательного TGW**. Site-to-Site IPsec нужен лишь для private on-prem VM routing и проектируется отдельно. Production VPC/RDS/ASG/SLA **ещё нет**. [ARCH-STAGES §4](../architecture/11-stage-aware-architecture.md). Для HA-репетиции создавать отдельный temporary prod-like профайл, не выдавать Single-AZ за HA.
+
+## Развилки A1 / A2 / B на этой стадии
+
+**Путь A1/A2/B:** **A1** — staging Linux VM с OSS MySQL/RabbitMQ/Redis и paid-service backup/DBA/внешним LLM; **A2** — описанный ниже AWS Staging Single-AZ с SQS/RDS/Redis и опциональным Client VPN Entra; **B** — staging OSS Linux VM с RabbitMQ/MySQL/Redis, **OpenTofu/OSS CI/IdP**, и отдельный benchmark **собственного OSS LLM model serving** по latency, quality, TCO и лицензии. Ни один stage не объявляется продакшеном. [Матрица](../architecture/13-paid-options-and-oss-economics.md).
 
 ## Deliverables
 
