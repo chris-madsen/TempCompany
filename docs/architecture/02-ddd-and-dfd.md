@@ -56,6 +56,7 @@ flowchart LR
     P2["P2: Дедупликация / запись"]
     DB[("D2: MySQL активности / отчёты")]
     P3["P3: Web read API"]
+    CACHE[("D4: Redis cache / short-lived quotas")]
     P4["P4: AI Report Job"]
     BK[("D3: Backup / archive")]
   end
@@ -64,7 +65,9 @@ flowchart LR
   Q -->|"T3: at-least-once"| P2
   P2 -->|"T4: SQL commit"| DB
   U -->|"T5: TLS + user session"| P3
-  P3 -->|"Только tenant-scoped чтение"| DB
+  P3 -->|"Tenant-scoped read cache"| CACHE
+  CACHE -.->|"cache miss/timeout → bounded DB fallback"| DB
+  P3 -->|"Авторитетные tenant-scoped чтения"| DB
   DB -->|"T6: разрешённые минимизированные данные"| P4
   P4 -->|"T7: внешний API, privacy boundary"| L
   L -->|"T8: текст отчёта"| P4
@@ -118,6 +121,12 @@ sequenceDiagram
 | DB → backup/архив | Долгоживущие конфиденциальные данные | Шифрование, ключи, separate failure domain, retention/deletion policy |
 | Production → Dev/QA | Утечка через настоящие дампы | Только синтетика или проверенное обезличивание; никаких копий ключей |
 | Cloud ↔ офис по VPN | Латеральное перемещение и обход изоляции | Сегментация routes, firewall, короткоживущие identity, запрет prod route по умолчанию |
+
+### Redis как инфраструктурный read model, не bounded context
+
+Redis не образует самостоятельный доменный контекст. Сервис Insights/Activity Ledger остаётся владельцем истины в MySQL, а Redis содержит tenant-scoped короткоживущие агрегаты с TTL, versioned keys и invalidation после SQL commit. При ошибке Redis доступ к SQL ограничен по concurrency и circuit breaker, иначе cache stampede воспроизведёт понедельничное истощение соединений. Ни ACK, ни idempotency, ни durable DLQ не зависят от Redis.
+
+**Cloud CI/CD:** GitHub Actions OIDC в AWS, on-prem TeamCity только для старого Dev/QA процесса. **DB контракты:** Expand/Migrate/Switch/Contract с N−1/N совместимостью — это отдельный инфраструктурный/данный acceptance gate. [Документ реализации](09-github-actions-and-db-migrations.md).
 
 ## 6. Что сознательно не проектируем
 
