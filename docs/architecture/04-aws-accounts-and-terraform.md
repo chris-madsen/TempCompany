@@ -192,7 +192,7 @@ remote_state {
 
 **Скалирование и Quotas:** для EC2 Auto Scaling заявить min=2 (две AZ) и max после расчёта capacity/budget. Масштабировать userspace по RPS/target, consumers по SQS backlog per worker и guardrail RDS connections. Учитывать boot/warmup Windows EC2, лимиты ALB/SQS/EC2, RDS DB max_connections; метрики и пороги — [OBS-001](05-observability-autoscaling.md).
 
-**Операционная проверка:** IaC plan lint/security, временные STS роли, отдельные непрерывные журналы аудита, Azure/Windows? Это сценарий **Windows EC2 в AWS**, не Azure; право администратора не вытекает из доступа к VPN. Создание этих модулей пока **NOT IMPLEMENTED**.
+**Операционная проверка:** IaC plan lint/security, временные STS роли, отдельные непрерывные журналы аудита, Этот дизайн использует **Windows EC2 в AWS**; право администратора не вытекает из доступа к VPN. Создание этих модулей пока **NOT IMPLEMENTED**.
 
 ## 5. Практика, на которую опираюсь (из CV)
 
