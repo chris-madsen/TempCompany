@@ -70,9 +70,9 @@ flowchart LR
 
 ### 1 — Foundation & Guardrails (недели 3–8)
 
-**Задачи:** утвердить A (Self-hosted OSS) или B (Hybrid AWS) и конверт бюджета; baseline AWS Organizations; Security/Log Archive/Network/Tooling/Staging/Prod accounts; AWS Client VPN Entra ID SAML только к staging, Site-to-Site IPsec опционально; IAM Identity Center/MFA, SCP/CloudTrail/GuardDuty; Terraform modules + Terragrunt state boundaries; CI pipeline PR checks (SAST, secrets scan, SCA, IaC scanning); GitHub Actions OIDC immutable artifact→AWS staging/prod deploy, GitHub Environment approvals; initial dashboards, pager test.
+**Задачи:** утвердить A (Self-hosted OSS) или B (Hybrid AWS) и предварительный cost envelope; AWS Organizations minimal baseline (Management, Security, Log Archive, пустой Staging), IAM Identity Center/MFA, SCP/CloudTrail/GuardDuty по стоимости, Terraform/Terragrunt state и policy. GitHub Actions OIDC roles для будущего staging, PR security checks и мониторинг текущих VM. **Код в AWS пока не развёрнут**: Client VPN Entra SAML и полноценный stage release только S2; Prod ASG/RDS и prod environment approval только S3; TGW/Network/Tooling accounts опциональны при позднейшей необходимости.
 
-**Выход:** staging account и окружение доступны, production изолирован, нет ручного RDP-deploy, тестовый rollback. **Владельцы:** platform owner, security reviewer, release owner, sysadmins. **Gate:** устранены P0 IAM/secrets/network findings.
+**Выход:** staging account/bootstrap и IAM/OIDC доступны, организационный audit проверен; нет облачного приложения/Prod runtime. Ручной RDP для legacy on-prem устраняется по отдельному плану; испытания cloud deployment/rollback выполняются с S2. **Владельцы:** platform owner, security reviewer, release owner, sysadmins. **Gate:** устранены P0 IAM/secrets/network findings.
 
 ### 2 — Architecture & Staging (месяцы 3–4)
 
@@ -125,4 +125,4 @@ EKS/Kubernetes на всех workload ради самого Kubernetes, полн
 **Документирование стадий:** [Стадия 0](01-stage-0-stabilize.md) → [Стадия 1](02-stage-1-foundation.md) → [Стадия 2](03-stage-2-staging.md) → [Стадия 3](04-stage-3-pilot.md) → [Стадия 4](05-stage-4-b2c-beta.md) → [Стадия 5](06-stage-5-scale.md).
 
 
-**Локальная маркировка вариантов по просьбе кандидата:** A=Self-hosted OSS; B=Hybrid AWS. В оригинальном тестовом PDF работодателя буквы **обратные** (A=managed, B=OSS); перед сдачей это необходимо вернуть. Условная FinOps модель B после Redis/Client VPN: ≈$3 279 без резерва, ≈$4 099 с резервом 25% — требует подтверждения AWS Pricing Calculator и budget owner. Cloud CI/CD — GitHub Actions OIDC, не TeamCity.
+**Локальная маркировка вариантов по просьбе кандидата:** A=Self-hosted OSS; B=Hybrid AWS. В оригинальном тестовом PDF работодателя буквы **обратные** (A=managed, B=OSS); перед сдачей это необходимо вернуть. Историческая модель B Redis+Client VPN+TGW/Site-to-Site: ≈$4 099 с резервом. Новый default S3 без необязательного TGW/Site-to-Site: ≈$3 932 с резервом 25%, **до** WAF/LLM/новых security расходов. S2 ≈$836 базово, S4/S5 не оценены; нужен AWS Pricing Calculator и утверждение бюджетного лимита. Cloud CI/CD — GitHub Actions OIDC, не TeamCity.
