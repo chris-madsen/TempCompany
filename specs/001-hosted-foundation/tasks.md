@@ -10,7 +10,7 @@
 - [ ] **T-00.2.** Снять baseline MySQL и .NET для понедельничного инцидента: active/idle/waiting connections, max_connections, ADO.NET pool wait, длительные транзакции, slow queries, retries, HTTP RPS. **TC-006, TC-012, TC-015.** Доказательство: воспроизводимый сценарий и протокол до изменений.
 - [ ] **T-00.3.** Проверить размер событий, размер batch p50/p95, concurrency, burst, профиль чтения и рост данных. **TC-006, TC-016, TC-017.** Доказательство: input dataset, сценарии и результат load test. **Блокер:** Q-06/Q-08.
 - [ ] **T-00.4.** Прототип выделения ingestion/AI из TempCore с сохранением контракта on-prem. **TC-005, TC-009.** Доказательство: работающий PoC или честный статус BLOCKED.
-- [ ] **T-00.5.** Проверить Linux-совместимость TempCore и Windows-зависимости для варианта B. **TC-009, TC-010.** Доказательство: dependency audit/PoC. Пока не проверено — B нельзя объявлять готовым.
+- [ ] **T-00.5.** Проверить Linux-совместимость TempCore и Windows-зависимости для варианта A (Self-hosted OSS). **TC-009, TC-010.** Доказательство: dependency audit/PoC. Пока не проверено — A нельзя объявлять готовым.
 
 ## Этап 1. Устранение существующих рисков (недели 1–2)
 
@@ -21,7 +21,7 @@
 ## Этап 2. Управляемая поставка и эксплуатация (недели 3–8)
 
 - [ ] **T-02.1.** Описать инфраструктуру и конфигурации как код, исключить ручные правки окружений. **TC-011.** Доказательство: план изменений + drift check.
-- [ ] **T-02.2.** Настроить TeamCity-driven deployment, здоровые проверки, release approval и безопасный rollback кода. Для несовместимых миграций БД — отдельный stop gate. **TC-010.** Доказательство: репетиция развертывания и отката.
+- [ ] **T-02.2.** Настроить **GitHub Actions** cloud deployment c OIDC/STS, GitHub Environments approval, immutable artifact, healthy rollout и rollback кода. TeamCity оставить только для on-prem Dev/QA. Backward-compatible MySQL EXPAND/MIGRATE/SWITCH/CONTRACT с N−1/N и отдельным contract gate. **TC-010.** Доказательство: репетиция развертывания и отката.
 - [ ] **T-02.3.** Внедрить журналы, метрики, трассировки, DB saturation, queue backlog и метрики стоимости; настроить алерты. **TC-012, TC-016.** Доказательство: dashboard + synthetic alert.
 - [ ] **T-02.4.** Утвердить границы ownership и выполнить incident drill (включая эскалацию ночью). **TC-015.** Доказательство: учение с журналом времён и корректирующими действиями. **Блокер:** Q-12.
 
@@ -39,6 +39,15 @@
 - [ ] **T-04.2.** Провести нагрузочный тест: 1 млн events/h, отдельные burst-профили и длительный backlog. **TC-002, TC-003, TC-006, TC-017.** Доказательство: сравнение множества подтверждённых событий и DB rows; графики queue age.
 - [ ] **T-04.3.** Провести failover/restore, отключение LLM, переполнение очереди, тесты MySQL down 15–20 мин и эксплуатационный drill. **TC-005, TC-006, TC-012, TC-013, TC-015, TC-017.** Доказательство: протоколы с реальными измерениями, а не предполагаемые RTO/RPO.
 - [ ] **T-04.4.** Составить фактическую смету A/B с инфраструктурой, резервом, LLM и человекочасами; получить решение владельца о запуске. **TC-016.** Доказательство: cost worksheet и явное approval, если оно реально дано.
+
+## Задачи по уточнениям — identity, CI, Redis, schema, Golden Signals
+
+- [ ] **T-06.1.** Вариант B: AWS Client VPN в Network account + Microsoft Entra ID SAML, группы и MFA, TGW staging-only, отрицательные тесты prod reachability; Site-to-Site отдельно с IPsec, без SAML. **TC-024**. Доказательство: SSO events и deny/allow networking tests.
+- [ ] **T-06.2.** Настроить AWS cloud CI/CD на GitHub Actions, GitHub Environments+reviewers, OIDC narrow trust, build once/promote digest, AWS SSM/AMI rollout. **TC-010, TC-025**. Доказательство: STS deny/allow, smoke и кодовый rollback.
+- [ ] **T-06.3.** Redis в обоих вариантах: A Redis OSS 8 primary/replica/Sentinel; B ElastiCache Redis OSS prod Multi-AZ + separate stage. Redis не source-of-truth. **TC-026**. Доказательство: failover, cache stampede и bounded MySQL fallback.
+- [ ] **T-06.4.** Внедрить N−1/N compatible DB migrations: expand, dual-read/write & idempotent backfill, switch/feature flag, contract позже с approval; Redis key versioning. **TC-027**. Доказательство: 2×2 compatibility matrix, SQL lock/lag traces и rollback binary without schema rollback.
+- [ ] **T-06.5.** Реализовать явные четыре Golden Signals по критическим пользовательским путям, SLI/SLO и burn-rate alerts, включить Redis и Client VPN. **TC-028**. Доказательство: воспроизведённые fault tests, dashboard, synthetic page delivery.
+- [ ] **T-06.6.** Обновить FinOps с Redis и Client VPN, согласовать бюджет при условном превышении $4k/month. **TC-016, TC-023**. Доказательство: AWS Pricing Calculator workbook и решение владельца.
 
 ## Порядок зависимостей
 
