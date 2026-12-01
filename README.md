@@ -252,12 +252,10 @@ Web API проверяет права пользователя внутри tena
 - [ADR-0001: выбор платформы](docs/adr/0001-managed-vs-oss.md)
 - [Проектные навыки GrillMe и Grill With Docs](.agents/SKILLS-SOURCE.md)
 
-
 ### Статус согласования
 
 Это **архитектурное предложение по учебному сценарию**, а не внедрённый продукт. PRD и SDD содержат проверяемые критерии, но пока отсутствуют одобрение владельца, исходный код TempCore, реальные метрики, отчёты нагрузочного тестирования и доказательства прохождения приёмки. Неизвестные решения перечислены в реестре вопросов; исходный документ прямо допускает явные предположения вместо ответов интервьюера.
 
-Проектные навыки из \`Hybrid-RAG\` добавлены в папку \`.agents/skills/\` с лицензией и происхождением. Это **установка для агентов, обнаруживающих навыки в репозитории**, а не подтверждение их регистрации в интерфейсе ChatGPT или проведения интерактивного раунда GrillMe.
-
+Проектные навыки из `Hybrid-RAG` добавлены в папку `.agents/skills/` с лицензией и происхождением. Это **установка для агентов, обнаруживающих навыки в репозитории**, а не подтверждение их регистрации в интерфейсе ChatGPT или проведения интерактивного раунда GrillMe.
 
 **Справка для проверки технологий:** [SQS Standard](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html), [RDS Multi-AZ](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html), [AWS Systems Manager](https://docs.aws.amazon.com/systems-manager/latest/userguide/run-command.html), [.NET Worker Services](https://learn.microsoft.com/en-us/dotnet/core/extensions/workers).
