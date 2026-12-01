@@ -1,10 +1,12 @@
-# FinOps: стоимость Hybrid AWS и Self-hosted, модель на декабрь 2026
+# FinOps: A1 paid Self-hosted, A2 paid Hybrid AWS и B strict OSS — экономика по стадиям
 
 **Статус:** предварительная инженерная оценка с **иллюстративными ставками**, не публичный AWS Quote. **Регион модели:** eu-central-1 (Frankfurt). **Горизонт:** первый hosted B2B pilot; НЕ гарантированная мощность для 100 000 одновременных пользователей. **Связанная архитектура:** [self-hosted и hybrid](../architecture/03-variants-selfhosted-hybrid.md), [AWS accounts/IaC](../architecture/04-aws-accounts-and-terraform.md).
 
 > **Ключевой принцип честности:** цены ниже — **не подтверждённые AWS rate-card для конкретного типа инстанса в выбранном регионе**, а ставки для моделирования порядка величин. Их обязательно заменить офертой [AWS Pricing Calculator](https://calculator.aws/) / AWS Price List (регион, классы, ОС, IO, data transfer, логирование) до принятия решения. Ни налогов/VAT, ни фактической стоимости LLM, ни оплаты сотрудников в AWS-сумме нет.
 
 ## 0. Stage FinOps — цена **разных** архитектур S0–S5
+
+**Маркировка исходного PDF:** **A** = платные сервисы (**A1 self-hosted OSS runtime с paid support/backup/edge/LLM**, **A2 Hybrid AWS managed**), **B** = полностью OSS без платных лицензий/managed-сервисов (собственный LLM inference). Старые таблицы AWS ниже относятся к **A2**. [Сравнение, диаграммы и поддержка как доход B](../architecture/13-paid-options-and-oss-economics.md).
 
 **После архитектурного ревью:** [ARCH-STAGES](../architecture/11-stage-aware-architecture.md) — единственный источник стадийного состава. **Нельзя показывать счёт полного Pilot как расходы S0/S1/S2**, и нельзя считать, что весь состав S3 обязан работать с первой недели. Все суммы ниже — **иллюстративные model assumptions**, не AWS Price List/Calculator quote; лицензии Windows, NAT, WAF, LLM и безопасность могут существенно менять оценку.
 
@@ -29,7 +31,7 @@
 
 - **Из задания:** 200 on-prem клиентов / ~8 000 пользователей, целевой hosted/B2C рост к 100 000 пользователей, 1 млн событий/час в пике, пакет примерно каждые 30 сек, текущая MySQL ~300 ГБ, бюджет «несколько тысяч $/мес».
 - **Принято только для примера:** 730 ч/мес, 22 рабочих дня, 8 часов активной отправки; 1 КиБ на сырое событие; ~400 ГБ «горячей» БД в pilot и 500 ГБ S3 archive. Эти цифры **не утверждены**, политика retention неизвестна.
-- **В архитектуре pilot:** Prod 2 Windows ingress + 2 Windows web в 2 AZ, 2 Linux consumers, плановые Spot AI workers, RDS Multi-AZ и **ElastiCache Redis OSS primary+replica**; Staging 1 Windows EC2 + RDS Single-AZ + **отдельный Redis single-node**; Staging account получает **Client VPN c Microsoft Entra SAML напрямую в stage VPC**, TGW/Site-to-Site и отдельный Network account вводятся только после cost/route review, Tooling/Security/LogArchive; Dev/QA on-prem остаются. AWS cloud deployment выполняется **GitHub Actions OIDC**, а не TeamCity.
+- **В архитектуре A2 pilot:** Prod 2 Windows ingress + 2 Windows web в 2 AZ, 2 Linux consumers, плановые Spot AI workers, RDS Multi-AZ и **ElastiCache Redis OSS primary+replica**; Staging 1 Windows EC2 + RDS Single-AZ + **отдельный Redis single-node**; Staging account получает **Client VPN c Microsoft Entra SAML напрямую в stage VPC**, TGW/Site-to-Site и отдельный Network account вводятся только после cost/route review, Tooling/Security/LogArchive; Dev/QA on-prem остаются. AWS cloud deployment выполняется **GitHub Actions OIDC**, а не TeamCity.
 - **Внешний LLM** условно за пределами инфраструктурного лимита; при иной трактовке нужны квоты/экономика AI до выбора архитектуры.
 
 ### Почему объём хранения критичен
@@ -42,7 +44,7 @@
 
 **Финансовое следствие:** измерить p95 payload, compression, запросы к hot data, retention и стоимость выборки из S3. Архивирование нельзя делать одной S3 lifecycle policy без приложения, способного читать архив и выполнять удаление по GDPR/tenant.
 
-## 2. Историческая модель B — Hybrid AWS *со всеми сетевыми опциями* (условные USD, 730 часов)
+## 2. Историческая модель A2 — Hybrid AWS *со всеми сетевыми опциями* (условные USD, 730 часов)
 
 **Не использовать как default для S3:** включает TGW + Site-to-Site, которые новая staged architecture не требует. Пересчитанный пример без этих опций — **§0**, для S0/S1/S2 применяются отдельные ограничения.
 
@@ -138,7 +140,7 @@ AWS Spot даёт прерываемую capacity (предупреждение 
 7. **EC2 commitments:** Savings Plans/RI для реально стабильного On-Demand baseline только после недель измерений; Spot — для гибкой добавочной capacity.
 8. **LLM FinOps:** стоимость = число reports × средние input/output tokens × тариф модели + retries. Кэшировать разрешённые агрегаты, уменьшать prompt/data, ограничивать вызовы на tenant, бюджетировать отдельно и сравнивать экономику тарифов.
 
-## 6. A — Self-hosted OSS: оценка полного TCO (не AWS-счёт)
+## 6. B — Strict OSS VM: оценка TCO без собственного LLM (не AWS-счёт)
 
 | Статья | Условное допущение | $/мес |
 | --- | --- | ---: |
@@ -149,7 +151,37 @@ AWS Spot даёт прерываемую capacity (предупреждение 
 
 Число VM зависит от физического изолирования: 2×HAProxy, 2×ingest, 2×web, 3×RabbitMQ, 3×MySQL, Redis OSS HA (primary/replica + 3 Sentinel voters на независимых узлах), monitoring/backup/CI. Если часть Sentinel и observability размещается на существующих VM, нужен доказанный failure-domain и RAM budget; совмещение может увеличить blast radius. Самый дорогой скрытый компонент — поддержка MySQL/RabbitMQ failover, безопасность, дежурства и тесты восстановления. Работа существующих сотрудников тоже имеет альтернативную стоимость; суммирование дополнительных часов с уже оплаченной зарплатой не должно приводить к двойному учёту.
 
-**Ограничение A (Self-hosted OSS):** чтобы удовлетворить «без платных лицензий» тестового, надо подтвердить лицензирование хостинга/виртуализации и перенести Windows Service на Linux либо признать вариант infeasible.
+**Ограничение B (Strict OSS):** чтобы удовлетворить «без платных лицензий» тестового, надо подтвердить лицензирование хостинга/виртуализации и перенести Windows Service на Linux либо признать вариант infeasible.
+
+## 6.1. A1: paid Self-hosted OSS — дополнительная коммерческая эксплуатация
+
+**A1** использует похожий на B набор VM+MySQL+RabbitMQ+Redis+HAProxy, но **покупает** платную поддержку/managed off-site backup, внешний LLM API и при необходимости коммерческий edge/security сервис. **Нельзя** сравнивать его по старой OSS VM смете, не добавив эти расходы.
+
+| Статья A1 | Способ расчёта | Проверить до S3 |
+| --- | --- | --- |
+| VM/runtime + offsite backups | База условной VM-модели §6 (без двойного учёта labour) | Настоящая цена и независимый failure domain |
+| Contracted DBA/on-call | SLA fee или hourly retainer + incident charges | Кто отвечает ночью, restore/failover, штрафы и исключения |
+| Paid backup/edge/monitoring | Тариф + данные + requests + retention | PII/DPA, SLO, доступ к logs и стоимость restores |
+| External LLM | input/output tokens × reports + retries + data egress | Tenant quotas, provider rate limits, privacy |
+| **A1 total** | VM+storage+external SLAs+LLM+операционные часы, **без double counting** | **Не оценено:** нужны предложения, не выдумывать цены |
+
+**Stage A1:** S0 baseline legacy VM/P0 → S1 contracts/Linux PoC → S2 собственный staging → S3 own-VM HA+external SLA → S4/5 B2C по фактическим запросам. Размер контрактного SLA нужно сопоставить с собственными engineer-hours и проверить zero-loss/DR, а не считать внешнюю поддержку гарантией надёжности.
+
+## 6.2. B: честная стоимость strict OSS + модель монетизации
+
+**B не использует** платный внешний LLM API, коммерческие managed DB/queue/cache/CI и BUSL Terraform. Ему нужен **собственный OSS-serving и допустимая OSS AI модель** — CPU/GPU серверы/драйверы/электричество/квоты отчётов могут стать **крупнейшим компонентом стоимости**. Поэтому §6 диапазон **$2 840–$12 060/мес не включает self-hosted inference**, нельзя заявлять «B укладывается в несколько тысяч» без PoC.
+
+| Стадия B | TCO составляющие | Денежная оценка |
+| --- | --- | --- |
+| S0 (W1–2) | Existing Windows VM; ещё **не OSS stack**. Временная миграция/безопасность | Зависит от текущего хостера и команды |
+| S1 (W3–8) | Linux/.NET portability, OSS license audit, OpenTofu/CI, self-hosted LLM feasibility | Дополнительные инженерные часы, не оценено |
+| S2 (M3–4) | Stage Linux VM, MySQL/Rabbit/Redis, локальный OSS inference quality/load tests | VM+CPU/GPU+staff, не оценено |
+| S3 (M5–6) | Собственная HA VM инфраструктура, 24×7 покрытие и независимые backups, OSS LLM pool | §6 VM TCO + **собственные AI compute и staffing сверх старой модели**, требуется quote |
+| S4/S5 | Freemium/поддержка/интеграции и рост compute | Cost per report/tenant, без линейных допущений |
+
+**Монетизация B — не запрет и не гарантия прибыли:** платные support contracts 8×5 / 24×7, внедрение и миграция, обучение, аудит надёжности, интеграции, подписка B2C freemium на собственных OSS-серверах. Это **выручка TempCompany за услуги**, а не платная программная лицензия. Условный сценарий из архитектуры: **200×20%×$300 = $12 000/мес выручки**, **не прибыль**, расходы на штат/LLM/VM/страховые риски вычесть. [Таблица моделей дохода и unit economics](../architecture/13-paid-options-and-oss-economics.md#4-монетизация-b-oss--бесплатно-для-клиентов).
+
+**Верификация B перед pilot:** убедиться, что *все потребляемые* компоненты OSS, Windows service переносится, драйверы и веса LLM лицензированы и качество отчёта приемлемо. Если внешний LLM остаётся, **это A1 или A2, но не строгий B**. Если компания намерена открыть также исходники TempCore, нужна отдельная правовая/продуктовая стратегия.
 
 ## 7. Финансовая эксплуатация (FinOps cadence)
 
