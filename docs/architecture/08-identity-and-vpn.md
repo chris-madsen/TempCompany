@@ -1,6 +1,6 @@
 # VPN и SSO: Entra ID, Client VPN и опциональный Site-to-Site по стадиям
 
-**Статус:** проект, ни один endpoint не развёрнут. **Источник истины о моменте внедрения:** [ARCH-STAGES](11-stage-aware-architecture.md). Внутри TempCompany A=OSS, B=Hybrid; в оригинальном PDF наоборот. [AWS multi-account](04-aws-accounts-and-terraform.md).
+**Статус:** проект, ни один endpoint не развёрнут. **Источник истины о моменте внедрения:** [ARCH-STAGES](11-stage-aware-architecture.md). Весь активный TempCompany использует маркировку **A1 = paid Self-hosted OSS, A2 = paid Hybrid AWS, B = strict OSS**, строго по PDF. AWS Client VPN/Entra здесь относится **только к A2, начиная с S2**. [AWS multi-account](04-aws-accounts-and-terraform.md).
 
 ## 1. Не смешивать три разных доступа
 
