@@ -164,6 +164,54 @@
 - **Тогда:** ingestion отклоняет новые запросы вместо ложного успеха; агенты повторяют отправку по согласованному контракту; алерт поступает владельцу.
 - **Оракул:** fault-injection тест до насыщения очереди и фиксация повторных запросов.
 
+## Дополнительные инфраструктурные требования для стадий 1–5
+
+**Статус:** предложены в расширении System Design от 01.12.2026; требуют согласования владельца. Старые TC-001—TC-017 не изменяются.
+
+### TC-018 — Capacity planning на реальной модели нагрузки
+
+- **Дано:** 1 млн событий/ч как исходная оценка и отсутствие измерений batch/concurrency.
+- **Когда:** архитектор выбирает размеры ingress, DB, очереди и лимиты.
+- **Тогда:** расчёт отдельно показывает events/s, batches/s, размер события, p95 batch, concurrent agents, burst и storage/retention; результат подтверждён нагрузочным тестом с воспроизводимыми данными.
+- **Негативный сценарий:** 278 events/s трактуются как 278 HTTP RPS без подтверждения размера batch. **Тогда:** capacity review не принимается.
+
+### TC-019 — Workload-aware autoscaling без перегрузки DB
+
+- **Дано:** повышается трафик API или очередь событий.
+- **Когда:** срабатывает autoscaling.
+- **Тогда:** ingress/web scale-out основан на измеренном RequestCountPerTarget/batches per target, consumers — на backlog per worker и лимитах MySQL; deployment сохраняет N-1 capacity и max budget cap.
+- **Негативный сценарий:** MySQL connections насыщены. **Тогда:** consumers не масштабируются бесконтрольно, применяется backpressure, приходит alert.
+
+### TC-020 — Защита внешнего API и origin от обхода
+
+- **Дано:** публичная точка входа через Cloudflare или AWS WAF и ALB.
+- **Когда:** злоумышленник вызывает origin напрямую либо подделывает forwarded-IP/tenant.
+- **Тогда:** при Cloudflare-пути origin ограничен подтверждённой Cloudflare identity/allowlist; API проверяет tenant; WAF rate rules не требуют интерактивного CAPTCHA от desktop-агента; ложная блокировка проверяется.
+- **Оракул:** origin bypass, bad-token и rate abuse e2e; выбранная платформа должна быть явно указана.
+
+### TC-021 — Проверяемые DevSecOps gates
+
+- **Дано:** pull request с утекшим секретом, критичной уязвимостью зависимости, открытой DB или опасным IAM.
+- **Когда:** pipeline выполняет secret scan, SAST C#/.NET, SCA NuGet/transitive, IaC policy, SBOM, DAST staging перед prod.
+- **Тогда:** релиз блокируется до устранения или документированного risk acceptance с expiry; проверка не может считаться успешной при недоступности сканера.
+- **Оракул:** набор преднамеренно небезопасных PR/test fixtures и доказательство блокировки.
+
+### TC-022 — Multi-account governance и incident evidence
+
+- **Дано:** staging, production, network/VPN, security и log archive в AWS Organization.
+- **Когда:** инженер из staging или через офисную VPN пытается получить production DB/SSM доступ, либо удаляет org audit.
+- **Тогда:** доступ заблокирован соответствующими IAM/SCP/routes; CloudTrail management audit и GuardDuty findings поступают в security account с назначенным owner.
+- **Оракул:** negative IAM/network tests и synthetic security finding; cloud services ещё не запущены.
+
+### TC-023 — Well-Architected, FinOps и controlled B2C ramp
+
+- **Дано:** staged B2B pilot переходит к B2C cohorts.
+- **Когда:** команда разрешает следующий rollout.
+- **Тогда:** проверены 6 pillars Well-Architected (gap log, owner, evidence), latest capacity report, SLO/error budget, backup/DR, edge/security gates и actual cost forecast включая Cloudflare/WAF, GuardDuty, RDS, LLM и поддержку; превышение approved cap блокирует расширение.
+- **Оракул:** ежемесячный gate-check, cost report и зафиксированное решение владельца; документация без испытаний не считается PASS.
+
+**Связанные детальные материалы:** [Capacity](../../docs/architecture/00-capacity-and-system-design-checklist.md), [Observability](../../docs/architecture/05-observability-autoscaling.md), [Security](../../docs/architecture/06-security-devsecops.md), [Well-Architected](../../docs/architecture/07-aws-well-architected-review.md), [12-месячный Roadmap](../../docs/roadmap/00-year-plan.md).
+
 ## Тестовый профиль и ограничения
 
 - **Базовый тест:** 1 млн событий за час в выбранной модели batch/concurrency; также отдельный тест бурстов, а не подмена events/s числом HTTP RPS.
