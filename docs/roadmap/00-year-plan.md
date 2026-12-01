@@ -127,8 +127,7 @@ EKS/Kubernetes на всех workload ради самого Kubernetes, полн
 **Документирование стадий:** [Стадия 0](01-stage-0-stabilize.md) → [Стадия 1](02-stage-1-foundation.md) → [Стадия 2](03-stage-2-staging.md) → [Стадия 3](04-stage-3-pilot.md) → [Стадия 4](05-stage-4-b2c-beta.md) → [Стадия 5](06-stage-5-scale.md).
 
 
-**Локальная маркировка вариантов по просьбе кандидата:** A=Self-hosted OSS; B=Hybrid AWS. В оригинальном тестовом PDF работодателя буквы **обратные** (A=managed, B=OSS); перед сдачей это необходимо вернуть. Историческая модель B Redis+Client VPN+TGW/Site-to-Site: ≈$4 099 с резервом. Новый default S3 без необязательного TGW/Site-to-Site: ≈$3 932 с резервом 25%, **до** WAF/LLM/новых security расходов. S2 ≈$836 базово, S4/S5 не оценены; нужен AWS Pricing Calculator и утверждение бюджетного лимита. Cloud CI/CD — GitHub Actions OIDC, не TeamCity.
-
+**Финальная маркировка по PDF:** A = платные сервисы (**A1 self-hosted OSS с оплачиваемым support/backup/edge/LLM**, **A2 Hybrid AWS managed**), B = strict OSS на self-operated VM с собственным OSS inference. Исторический A2 сценарий с TGW/Site-to-Site: ≈$4 099 с резервом; default A2 S3 без необязательного TGW/Site-to-Site: ≈$3 932 с резервом 25% **до** WAF/LLM/новых security расходов. S2 ≈$836 условно, S4/S5 не оценены; нужен AWS Pricing Calculator и утверждение бюджетного лимита. GitHub Actions OIDC — **только A2 cloud**; в B строго OSS CI/OpenTofu. [Полная таблица](../architecture/13-paid-options-and-oss-economics.md).
 
 ## 7. Поперечный roadmap: техническая диагностика клиента и наблюдаемость AI
 
