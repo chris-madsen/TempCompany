@@ -4,11 +4,11 @@
 
 ## 0. Принцип и ограничения
 
-**Вариант 1 — Self-hosted OSS** соответствует требованию тестового **«B — полностью OSS на собственных/арендованных VM»**: без платных лицензий или облачных managed-сервисов. **Вариант 2 — Hybrid AWS** соответствует **«A — платные managed-сервисы»**: тестовые стенды остаются на четырёх существующих VM, а staging и prod работают в AWS в разных аккаунтах.
+**Вариант A — Self-hosted OSS**: полностью open-source на собственных/арендованных VM. **Вариант B — Hybrid AWS**: Dev/QA остаются on-prem, staging/prod в отдельных AWS accounts с managed services. **Примечание:** в оригинальном PDF работодателя буквы обратные: A=платные сервисы, B=OSS; здесь A/B переставлены по просьбе кандидата, при сдаче следует вернуть оригинальную маркировку.
 
 Оба варианта имеют одну логическую модель: HTTPS ingress → durable queue → bounded idempotent consumers → MySQL, отдельно Web/API и AI job. Эти процессы не возникают автоматически: сейчас TempCore — один Windows Service. Нужен **.NET PoC выделения**. До PoC это целевое состояние, не работающее описание текущей системы.
 
-## 1. Вариант 1: полностью self-hosted OSS
+## 1. Вариант A: полностью self-hosted OSS
 
 ### Логическая deployment-схема
 
@@ -28,6 +28,8 @@ flowchart TB
       DB1[("MySQL InnoDB Cluster-1")] --- DB2[("MySQL Cluster-2")]
       DB2 --- DB3[("MySQL Cluster-3")]
       WEB["Web/API VM-1/2"]
+      REDISA[("Redis OSS 8 cache
+primary + replica + Sentinel")]
       AI["AI workers: Linux VM / systemd"]
       OBS["Prometheus/Grafana/Loki\nAlertmanager + runbooks"]
     end
@@ -41,6 +43,8 @@ flowchart TB
   ING2 --> RQ2
   RQ3 --> DB1
   DB1 --> WEB
+  WEB --> REDISA
+  REDISA -.->|"cache miss, bounded fallback"| DB1
   DB1 --> AI
   DB2 -.-> BK
   PROD -.-> OBS
@@ -57,6 +61,7 @@ flowchart TB
 | Внешний вход | 2× HAProxy + firewall / rate limit | Нужно внешнее HA для VIP/DNS, не только два процесса |
 | Очередь | 3× RabbitMQ quorum, DLQ/retries | Кворум/диски, операторы должны понимать split-brain prevention |
 | DB | MySQL Community InnoDB Cluster / Group Replication и MySQL Router | 3 data nodes и backup, настройки failover, объём данных × репликация |
+| Redis | Redis Open Source 8 AGPLv3 + primary/replica/Sentinel | Cache/quotas, не source-of-truth и не замена RabbitMQ/MySQL |
 | Доступность приложения | VM web/ingest в разных failure domains | Deploy с health checks, capacity и rollback |
 | CI/CD | Forgejo/Jenkins + Ansible + Terraform/Terragrunt | Поддержка собственных CI runners/secrets и обновлений |
 | Секреты | OpenBao (после оценки HA) либо SOPS/age и ограниченные service identities | Нельзя сохранять master keys на тех же host’ах |
@@ -76,14 +81,14 @@ flowchart TB
 
 ---
 
-## 2. Вариант 2: Hybrid AWS — on-prem Dev/QA, AWS Staging/Prod
+## 2. Вариант B: Hybrid AWS — on-prem Dev/QA, AWS Staging/Prod
 
 ### Почему такое разделение
 
 - **Dev / QA / Demo** уже есть у компании; их автоматизируем и очищаем от конфиденциальных дампов, не переносим ради моды в AWS.
 - **Staging AWS** — изолированный аккаунт, аналогичная платформа с уменьшенными ресурсами для теста IAM, маршрутизации, deployment, SQS и RDS.
 - **Production AWS** — другой аккаунт, две AZ, отсутствие маршрута из офисной VPN по умолчанию, отдельные бюджеты, IAM и данные.
-- **Network/VPN AWS** — отдельный аккаунт с Site-to-Site VPN и Transit Gateway для **staging**, а не общая произвольная маршрутизация в production.
+- **Network/VPN AWS** — **AWS Client VPN с Microsoft Entra ID SAML для людей**; Site-to-Site IPsec только если нужен постоянный VM-to-VM link; маршруты через TGW **только в staging**, production IAM/SSM отдельно. См. [подробную спецификацию](08-identity-and-vpn.md).
 - **Tooling** и **Security/Log Archive** — отдельные роли, подробности в [04-aws-accounts-and-terraform](04-aws-accounts-and-terraform.md).
 
 ### AWS diagram — общий multi-account deployment
@@ -93,20 +98,24 @@ flowchart LR
   USER["Агенты / клиенты\nИнтернет"] --> DNS["DNS / TLS"]
   subgraph DC["Собственная инфраструктура компании"]
     DEV["Dev VM / QA VM / Demo VM\nСинтетические данные"]
-    CI["TeamCity, Jira\nСборки и approvals"]
+    CI["TeamCity: только on-prem Dev/QA"]
     EDGE["Корпоративный маршрутизатор"]
   end
   subgraph AWS["AWS Organizations — EU region, пример eu-central-1"]
     subgraph NET["Network / VPN account"]
-      VPN["AWS Site-to-Site VPN\n2 tunnels"]
+      VPN["AWS Client VPN\nEntra ID SAML SSO"]
+      SITEVPN["Site-to-Site IPsec\nтолько при необходимости"]
       TGW["Transit Gateway"]
       VPN --> TGW
+      SITEVPN -.-> TGW
     end
     subgraph ST["Staging account — отдельная VPC"]
       STVPC["Private EC2 TempCore / app"]
       STQ[("SQS + DLQ")]
       STDB[("RDS MySQL Single-AZ\nНе для отказоустойчивости!")]
+      STR[("ElastiCache Redis OSS\nStage single node")]
       STVPC --> STQ --> STDB
+      STVPC --> STR
     end
     subgraph PR["Production account — своя VPC / 2 AZ"]
       ALB["Internet-facing ALB + TLS"]
@@ -115,11 +124,14 @@ flowchart LR
       Q[("SQS Standard + DLQ\nSSE")]
       CON["Idempotent consumers\nOn-Demand baseline"]
       RDS[("RDS MySQL Multi-AZ")]
+      CACHE[("ElastiCache Redis OSS\nprimary + replica 2 AZ")]
       AI["AI workers\nspot-capable only if retry-safe"]
       BK["S3 archive + Backup/PITR"]
       OBS["CloudWatch / alarms"]
       ALB --> ASGI --> Q --> CON --> RDS
       ALB --> ASGW --> RDS
+      ASGW --> CACHE
+      CACHE -.->|"miss / guarded DB fallback"| RDS
       AI --> RDS
       AI --> LLM["External LLM API"]
       RDS -.-> BK
@@ -133,9 +145,10 @@ flowchart LR
       IAC["Terraform / Terragrunt state & pipeline roles"]
     end
   end
-  EDGE <-->|"IPsec, только staging CIDR"| VPN
+  ENGINEER["Инженер"] -->|"SAML Entra + MFA"| VPN
+  EDGE -.->|"Опционально IPsec PSK, только staging CIDR"| SITEVPN
   TGW -->|"RAM attachment, staging routes only"| STVPC
-  CI -->|"Short-lived IAM / deployment roles"| IAC
+  GH["GitHub Actions OIDC / STS"] -->|"Deploy roles + environment approval"| IAC
   IAC -->|"STS assume role"| ST
   IAC -->|"STS assume role + approval"| PR
   DNS --> ALB
@@ -186,7 +199,7 @@ flowchart TB
 
 ### Где разместить CI/CD
 
-Сохраняем TeamCity на существующей инфраструктуре для сборки .NET (его текущая лицензия не обязательно OSS; это допустимо **в платном гибридном варианте**). Один и тот же immutable artifact проходит QA → Staging → Prod после approval. Деплой через AWS Systems Manager / CodeDeploy или эквивалент с versioned AMI и Auto Scaling, без интерактивного RDP. IAM Roles Anywhere/корректная федерация для on-prem CI, временные STS роли и принудительный MFA для людей. Не выдавать TeamCity постоянный admin access key.
+**Для AWS Staging/Production используем GitHub Actions**, GitHub Environments approvals, AWS OIDC/STS c отдельными ограниченными ролями stage/prod и один immutable artifact digest на все стадии. Доставка на Windows EC2 через SSM/CodeDeploy/AMI rollout без RDP. TeamCity можно временно оставить только для on-prem Dev/QA, но **не** в качестве cloud deployment orchestrator. БД меняем по **Expand → Migrate → Switch → Contract**, с совместимостью N−1/N: binary rollback без SQL downgrade. См. [CI/CD и миграции](09-github-actions-and-db-migrations.md).
 
 Для начального Windows-compatible пути: приватные Windows EC2, ASG, baked AMI и SSM Agent. .NET Worker под Linux/containers и Spot — отдельное улучшение после OS compatibility PoC.
 
@@ -194,8 +207,9 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-  DEV["On-prem Dev/QA\nсинтетика"] -->|"Site-to-Site VPN через Network account"| ST["AWS Staging\nsanitized fixtures"]
-  CICD["TeamCity release"] -->|"Short-lived STS + approval"| PROD["AWS Production\nдругой account"]
+  DEV["On-prem Dev/QA\nсинтетика"] -->|"Опциональный Site-to-Site IPsec"| ST
+  ENGINEER["Инженер"] -->|"Entra SAML → AWS Client VPN → Staging"| ST["AWS Staging\nsanitized fixtures"]
+  CICD["GitHub Actions cloud release"] -->|"OIDC / short-lived STS + approval"| PROD["AWS Production\nдругой account"]
   EXT["Desktop agents через Internet"] -->|"TLS + tenant auth"| PROD
   PROD -->|"CloudTrail / security audit"| LOG["Log Archive account"]
   PROD -->|"Минимизированные данные"| LLM["Внешний LLM"]
@@ -227,6 +241,8 @@ flowchart LR
   Q --> WORK["Consumer ASG, backlog/worker + DB cap"]
   WORK --> DB[("RDS MySQL Multi-AZ")]
   WEB --> DB
+  WEB --> REDIS[("ElastiCache Redis OSS\nread cache + quotas")]
+  REDIS -.-> DB
   DB -.-> OBS["CloudWatch metrics + logs / on-call"]
   EDGE -.-> SEC["GuardDuty + CloudTrail + Security Hub"]
   ING -.-> OBS
@@ -235,7 +251,7 @@ flowchart LR
 
 ## 3. Сравнение по критериям тестового
 
-| Критерий | Self-hosted OSS | Hybrid AWS |
+| Критерий | A — Self-hosted OSS | B — Hybrid AWS |
 | --- | --- | --- |
 | Первый выход за 6 мес | Рискован из-за Linux PoC + HA MySQL/Rabbit | Реалистичнее при условии доработки TempCore |
 | RPO/RTO | Требует собственной архитектуры и учений | RDS Multi-AZ/PITR снижает нагрузку, но **не** гарантирует zero-loss |
@@ -244,12 +260,18 @@ flowchart LR
 | 100 000 пользователей | Только после нагрузки/масштабирования | Только после нагрузки/масштабирования; 2 EC2 не гарантируют 3 333 RPS |
 | Изоляция Dev/Stage/Prod | Свои сегменты, VM и права | Разные AWS accounts и IAM, отдельная network policy |
 | Зависимость от провайдера | Хостер, оборудование, OSS версии | AWS сервисы, биллинг и регион |
+| Redis | Redis OSS 8 AGPLv3 с Sentinel | ElastiCache Redis OSS Multi-AZ prod, Stage single-node |
+| Auth для VPN | OSS удалённый доступ (при SAML IdP только с отдельной проверкой) | AWS Client VPN + Entra ID SAML, отдельный IAM для prod |
+| Cloud CI/CD | Forgejo/Jenkins | GitHub Actions OIDC и GitHub Environments |
+| Совместимые DB migrations | N−1/N expand/contract | N−1/N expand/contract + cloud release gates |
 | Основной риск | Одно подразделение обслуживает все слои | Сеть/VPN и стоимость; Tenant isolation всё равно в коде |
 
 ## 4. Рекомендация
 
-Для первого hosted B2B выбрать **Hybrid AWS**: есть понятная дорога от известных Windows VM и TeamCity к AWS RDS/SQS/ASG при ограниченной эксплуатационной команде. Но **развёртывание без исправления инцидента и проверки privacy запрещено**. Self-hosted сохранить как документированную альтернативу и резерв при несовместимых ограничениях стоимости, суверенности данных или поставщика.
+Для первого hosted B2B выбрать **B — Hybrid AWS**: есть понятная дорога от известных Windows VM к GitHub Actions, ElastiCache, AWS RDS/SQS/ASG при ограниченной эксплуатационной команде. Но **развёртывание без исправления инцидента и проверки privacy запрещено**. Self-hosted сохранить как документированную альтернативу и резерв при несовместимых ограничениях стоимости, суверенности данных или поставщика.
 
 **Вне таймбокса:** Kubernetes/EKS, service mesh, собственный LLM hosting, межрегиональный active-active, полный B2C billing и автоматическая массовая миграция 200 клиентов.
 
 **Источник для multi-account:** [AWS Security Reference Architecture](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture/dedicated-accounts.html); для DB [RDS Multi-AZ](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_Concepts.MultiAZSingleStandby.html).
+
+**Подробные решения:** [SAML/Entra Client VPN](08-identity-and-vpn.md), [GitHub Actions и совместимые DB migrations](09-github-actions-and-db-migrations.md), [Redis OSS/ElastiCache](10-redis-role-and-failure.md), [Golden Signals](05-observability-autoscaling.md).
