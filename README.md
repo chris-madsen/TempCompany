@@ -78,6 +78,14 @@ flowchart LR
 
 **Self-hosted OSS блокируется**, если конкретный Windows Service содержит непереносимые Windows-only зависимости: нельзя честно обещать Linux без PoC. В обоих вариантах нужна автоматизация деплоя, изоляция tenant и проверяемый recovery. [Диаграммы двух вариантов](docs/architecture/03-variants-selfhosted-hybrid.md).
 
+## 4.1. Desktop Agent и GenAI Observability — по стадиям
+
+**Не путать историю активности пользователя с технической телеметрией агента.** Клиентская диагностика: версия/ошибки/retries/локальный backlog/last sync; распределённые traces: client attempt → ingress → SQS → consumer → SQL; GenAI telemetry: server-side model, tokens, latency, failures, report costs. Raw URL/заголовки окон/полные LLM prompts в logs/traces запрещены по умолчанию.
+
+**Нагрузка и порядок внедрения:** S0 — существующие on-prem логи; S1 — schema/privacy/PoC **без** новых AWS-сервисов; S2 — AWS Staging Diagnostics API + private OTel gateway на synthetic data; S3 — Prod B2B pilot *с минимальным sampling и fail-open diagnostics*; S4 — B2C cohort health/AI evaluations; S5 — cardinality, retention, cost budgets и 100k-client stress. **Отказ telemetry не должен блокировать приём событий.**
+
+[Диаграммы, контракт, Security, FinOps и условия S0–S5](docs/architecture/12-client-and-ai-observability.md). В SDD новые [TC-029—TC-032](specs/001-hosted-foundation/spec.md) и задачи по стадиям.
+
 ## 5. Инцидент и новые эксплуатационные требования
 
 **Не доказано**, закончились ли соединения на стороне MySQL или ADO.NET pool, были ли медленные SQL, транзакции, блокировки или retry storm. Поэтому увеличение max_connections — не самостоятельное исправление. До refactor снимаем baseline/stack traces/slow queries; после разделяем ingestion/web/AI и ограничиваем число consumers и DB connections, вводим очереди/backpressure и алерты. [Отдельный Incident IR-001 / runbook и fault-тесты](docs/architecture/01-incident-remediation.md).
