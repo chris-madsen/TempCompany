@@ -8,7 +8,7 @@
 
 - **Из задания:** 200 on-prem клиентов / ~8 000 пользователей, целевой hosted/B2C рост к 100 000 пользователей, 1 млн событий/час в пике, пакет примерно каждые 30 сек, текущая MySQL ~300 ГБ, бюджет «несколько тысяч $/мес».
 - **Принято только для примера:** 730 ч/мес, 22 рабочих дня, 8 часов активной отправки; 1 КиБ на сырое событие; ~400 ГБ «горячей» БД в pilot и 500 ГБ S3 archive. Эти цифры **не утверждены**, политика retention неизвестна.
-- **В архитектуре pilot:** Prod 2 Windows ingress + 2 Windows web в 2 AZ, 2 Linux consumers, плановые Spot AI workers, RDS Multi-AZ; Staging 1 Windows EC2 + 1 RDS Single-AZ, Network/VPN + TGW, Tooling/Security/LogArchive, on-prem Dev/QA остаются.
+- **В архитектуре pilot:** Prod 2 Windows ingress + 2 Windows web в 2 AZ, 2 Linux consumers, плановые Spot AI workers, RDS Multi-AZ и **ElastiCache Redis OSS primary+replica**; Staging 1 Windows EC2 + RDS Single-AZ + **отдельный Redis single-node**; Network account содержит **Client VPN c Microsoft Entra SAML**, Site-to-Site IPsec и TGW только при необходимости, Tooling/Security/LogArchive; Dev/QA on-prem остаются. AWS cloud deployment выполняется **GitHub Actions OIDC**, а не TeamCity.
 - **Внешний LLM** условно за пределами инфраструктурного лимита; при иной трактовке нужны квоты/экономика AI до выбора архитектуры.
 
 ### Почему объём хранения критичен
@@ -21,7 +21,7 @@
 
 **Финансовое следствие:** измерить p95 payload, compression, запросы к hot data, retention и стоимость выборки из S3. Архивирование нельзя делать одной S3 lifecycle policy без приложения, способного читать архив и выполнять удаление по GDPR/tenant.
 
-## 2. Помесячная модель Hybrid AWS (условные USD, 730 часов)
+## 2. Помесячная модель B — Hybrid AWS (условные USD, 730 часов)
 
 | Статья | Формула / модельная ставка | $/мес |
 | --- | --- | ---: |
@@ -37,18 +37,21 @@
 | Prod internet egress | 300 ГБ × $0,095 | 28,50 |
 | Prod CloudWatch metrics / logs / alarms | Плановая сумма, сильно зависит от логов | 180,00 |
 | Prod Secrets / KMS | Плановая сумма | 45,00 |
+| Prod Redis OSS / ElastiCache 2 nodes, Multi-AZ | **2 × 730 ч × $0,17/ч** (иллюстрация) | **248,20** |
 | Staging Windows EC2 | 1 × 730 × $0,26 | 189,80 |
 | Staging RDS Single-AZ + storage | 730 × $0,22 + 100 ГБ × $0,14 | 174,60 |
 | Staging ALB + NAT | $31,90 + $40,15 | 72,05 |
 | Staging SQS + logs | Плановая сумма | 40,00 |
-| Network TGW + VPN | 2 attachments × 730 × $0,06 + 100 ГБ × $0,02 + 730 × $0,06 | 133,40 |
+| Staging ElastiCache Redis OSS single-node | **730 ч × $0,08/ч** (иллюстрация) | **58,40** |
+| Network TGW + Site-to-Site IPsec (optional) | 2 attachments × 730 × $0,06 + 100 ГБ × $0,02 + 730 × $0,06 | 133,40 |
+| AWS Client VPN + Entra SAML | 1 association × 730 ч × **$0,10/ч** + 160 client-connection-hours × **$0,05/ч** (иллюстрация) | **81,00** |
 | Tooling, Security, Log Archive | Условный общий бюджет | 150,00 |
 | DNS / IPv4 / state buckets / прочее | Условный резерв по перечисленным мелким услугам | 70,00 |
-| **Базовый прогноз** | Сумма всех статей | **2 891,25** |
-| **Риск-буфер 25%** | $2 891,25 × 25% | **722,81** |
-| **Плановый потолок pilot** | База + буфер | **≈3 614 USD/мес** |
+| **Базовый прогноз** | Сумма всех статей | **3 278,85** |
+| **Риск-буфер 25%** | $3 278,85 × 25% | **819,71** |
+| **Плановый потолок pilot** | База + буфер | **≈4 099 USD/мес** |
 
-**Проверка суммы:** $759,20 + $160,60 + $9,90 + $584 + $108 + $12,50 + $66,90 + $10 + $96,80 + $28,50 + $180 + $45 + $189,80 + $174,60 + $72,05 + $40 + $133,40 + $150 + $70 = **$2 891,25**.
+**Проверка пересчёта:** исходная модель $2 891,25 + $248,20 (prod Redis) + $58,40 (stage Redis) + $81,00 (Client VPN + connection-hours) = **$3 278,85**. Резерв 25% = $819,7125, сумма **$4 098,5625 ≈ $4 099**. Все unit rates примерные, это не AWS Pricing Calculator.
 
 **Нельзя трактовать как утверждение цен AWS:** EC2 Windows цену нужно проверить по выбранному instance family/region; RDS Single-AZ/Multi-AZ класс, размер диска, gp3/IOPS и PITR; real NAT/TGW fee и data transfer. Отдельно уточнить затраты ALB LCU, private IPv4, EC2 EBS, SSL/WAF, AWS Backup, data processing и дополнительные security finding fees. Если какой-то компонент ещё не включён, он может съесть буфер.
 
@@ -56,17 +59,17 @@
 
 ## 2.1. Аудит пропущенных статей: безопасность, edge и B2C
 
-**Пересчёт арифметики:** 19 строк базовой таблицы суммарно дают **2 891,25 USD**; резерв 25% — **722,81**; вместе **3 614,06 USD**. Это арифметически верно. Но правильная сумма ≠ подтверждённая стоимость AWS.
+**Пересчёт арифметики:** к прежним 19 статьям добавлены 3 статьи (prod Redis, staging Redis, Client VPN). Базовая сумма **3 278,85 USD**, резерв 25% **819,71 USD**, вместе **4 098,56 USD**. Это арифметически верно. Но правильная сумма ≠ подтверждённая стоимость AWS.
 
 **Не включены явно или недостаточно определены:** Cloudflare subscription / AWS WAF Web ACL, managed rules/rate requests и WAF logging; GuardDuty per-account usage и protection plans, Security Hub CSPM/Inspector/Config rules; централизованные CloudTrail/S3 data events; Windows EC2 EBS root volumes и snapshots; ALB/IPv4 usage, VPC endpoints, KMS/API requests; нагрузка NAT/TGW во время синхронизации, egress от LLM и traffic ingress/egress; дополнительное логирование tracing/metrics, subscriptions/security subscriptions; LLM token cost и оплату on-call. Некоторые пункты могут частично входить в резерв/общие security line, но **нет доказательства покрытия** — для расчёта их нужно отнести к конкретной строке без double counting.
 
 **Сценарий чувствительности, НЕ тариф Cloudflare/AWS:**
 
-| Неподтверждённая добавка к базовому $2 891,25 | Без резерва | С резервом 25% |
+| Неподтверждённая добавка к базовому $3 278,85 | Без резерва | С резервом 25% |
 | --- | ---: | ---: |
-| 0 (старая модель) | $2 891,25 | $3 614,06 |
-| +$200/мес (условный security+edge) | $3 091,25 | **$3 864,06** |
-| +$500/мес (условный security+edge) | $3 391,25 | **$4 239,06** |
+| 0 (после Redis + Client VPN) | $3 278,85 | $4 098,56 |
+| +$200/мес (условный security+edge) | $3 478,85 | **$4 348,56** |
+| +$500/мес (условный security+edge) | $3 778,85 | **$4 723,56** |
 
 Приведённые суммы — **не рыночная цена** этих сервисов. Само наличие дополнительных расходов может вывести проект за психологический потолок «несколько тысяч $/мес». Поэтому до первого публичного endpoint — pricing decision: Cloudflare WAF **или** AWS WAF, выбранный tier/rules; GuardDuty включённые планы, логирование, egress, Windows EBS и один реальный AWS Pricing Calculator workbook. См. [SEC-001](../architecture/06-security-devsecops.md).
 
@@ -78,10 +81,10 @@
 
 | Сценарий | Приблизительно $/мес | Что меняется |
 | --- | ---: | --- |
-| Pilot базовый | 2 891 | Числа из таблицы, до буфера |
-| Pilot с risk buffer 25% | 3 614 | Стартовый planning envelope |
-| Staging включен 10 ч × 22 дня (вместо 730 ч) | 2 646 до буфера | Экономия **~245** только на Windows EC2 + RDS compute, если допускает QA; fixed storage/NAT/ALB остаются |
-| Рост: +4 Windows EC2, увеличение RDS с $0,80→$1,40/ч, +600 ГБ RDS, +1 ТБ egress и +$200 logs | ≈4 527 до буфера | При масштабировании B2C бюджет в «несколько тысяч» легко превышается |
+| Pilot базовый | 3 279 | Числа из таблицы, до буфера |
+| Pilot с risk buffer 25% | 4 099 | Стартовый planning envelope |
+| Staging включен 10 ч × 22 дня (вместо 730 ч) | ≈3 034 до буфера | Экономия **~245** только на Windows EC2 + RDS compute, если допускает QA; fixed storage/NAT/ALB остаются |
+| Рост: +4 Windows EC2, увеличение RDS с $0,80→$1,40/ч, +600 ГБ RDS, +1 ТБ egress и +$200 logs | ≈4 915 до буфера | При масштабировании B2C бюджет в «несколько тысяч» легко превышается |
 
 **Интерпретация:** это не стресс-тест до 100 000 пользователей. 4 Windows instances и 400GB RDS не подтверждены нагрузочными тестами; при синхронизации всех 100 000 агентов **100 000 / 30 ≈ 3 333 HTTP RPS**, отдельно от числа событий. Понадобятся capacity planning и работа с SQL, retention и квотами.
 
@@ -112,18 +115,18 @@ AWS Spot даёт прерываемую capacity (предупреждение 
 7. **EC2 commitments:** Savings Plans/RI для реально стабильного On-Demand baseline только после недель измерений; Spot — для гибкой добавочной capacity.
 8. **LLM FinOps:** стоимость = число reports × средние input/output tokens × тариф модели + retries. Кэшировать разрешённые агрегаты, уменьшать prompt/data, ограничивать вызовы на tenant, бюджетировать отдельно и сравнивать экономику тарифов.
 
-## 6. Self-hosted OSS — оценка полного TCO (не AWS-счёт)
+## 6. A — Self-hosted OSS: оценка полного TCO (не AWS-счёт)
 
 | Статья | Условное допущение | $/мес |
 | --- | --- | ---: |
-| 12–16 VM / разнесённые failure domains | $60–120 на VM/мес (не подтверждено хостером) | **720–1 920** |
+| 12–16 VM / разнесённые failure domains | $60–120 на VM/мес (не подтверждено хостером); Redis OSS на выделенных или разделённых HA-узлах | **720–1 920** |
 | Внешние backups, disks, traffic, off-site | Диапазон для планирования | **200–900** |
 | Дополнительная операционная работа | 40–100 engineer-hours × $45–90/ч | **1 800–9 000** |
 | **Очень грубый TCO** | Сумма интервалов | **2 720–11 820** |
 
 Число VM зависит от физического изолирования: 2×HAProxy, 2×ingest, 2×web, 3×RabbitMQ, 3×MySQL, monitoring/backup/CI (часть можно совместить, но тогда вырастет blast radius). Самый дорогой скрытый компонент — поддержка MySQL/RabbitMQ failover, безопасность, дежурства и тесты восстановления. Работа существующих сотрудников тоже имеет альтернативную стоимость; суммирование дополнительных часов с уже оплаченной зарплатой не должно приводить к двойному учёту.
 
-**Ограничение B:** чтобы удовлетворить «без платных лицензий» тестового, надо подтвердить лицензирование хостинга/виртуализации и перенести Windows Service на Linux либо признать вариант infeasible.
+**Ограничение A (Self-hosted OSS):** чтобы удовлетворить «без платных лицензий» тестового, надо подтвердить лицензирование хостинга/виртуализации и перенести Windows Service на Linux либо признать вариант infeasible.
 
 ## 7. Финансовая эксплуатация (FinOps cadence)
 
@@ -135,7 +138,11 @@ AWS Spot даёт прерываемую capacity (предупреждение 
 
 **Критический принцип:** не объявлять инфраструктуру дешевле из-за исключённых LLM API, продакшен-дежурств, резервных копий или информационной безопасности.
 
-## 8. Первичные ценовые источники для перепроверки региона
+## 8. Изменения модели от 1 декабря 2026
+
+Добавление Redis не гарантирует снижение стоимости MySQL: если hit ratio низок, затраты на Redis окажутся чистой надбавкой. Spot не применяем к stateful Redis или к единственному источнику ingestion. Для AWS Client VPN SAML-авторизация через Microsoft Entra ID не отменяет почасовые charges endpoint и подключённых пользователей; в некоторых топологиях число target association и TGW charges выше, чем принятые иллюстративные 1 association и 160 user-hours. Стоимость и безопасность должны проверяться до утверждения бюджета. **Новая пилотная оценка с резервом превышает $4 000/мес** — честный budget warning, а не повод незаметно убрать Multi-AZ.
+
+## 9. Первичные ценовые источники для перепроверки региона
 
 - [AWS Pricing Calculator](https://calculator.aws/) — обязательная новая смета с классами инстансов.
 - [EC2 pricing](https://aws.amazon.com/ec2/pricing/on-demand/) и [Spot](https://aws.amazon.com/ec2/spot/pricing/).
@@ -144,3 +151,5 @@ AWS Spot даёт прерываемую capacity (предупреждение 
 - [Well-Architected cost optimization](https://docs.aws.amazon.com/wellarchitected/latest/cost-optimization-pillar/welcome.html).
 
 **Вывод для защиты:** Hybrid AWS — стартово разумнее при узкой эксплуатации, но **≈$3,6 тыс./мес с резервом** — лишь пример pilot на предположениях; полноценная B2C стоимость требует реальных нагрузочных тестов и Pricing Calculator. Self-hosted OSS не становится бесплатным из-за отсутствия лицензионных сборов.
+
+**Подробные технические решения:** [Redis](../architecture/10-redis-role-and-failure.md), [Client VPN c Entra](../architecture/08-identity-and-vpn.md), [GitHub Actions OIDC](../architecture/09-github-actions-and-db-migrations.md).
