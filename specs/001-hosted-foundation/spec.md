@@ -198,7 +198,7 @@
 
 ### TC-022 — Multi-account governance и incident evidence
 
-- **Дано:** staging, production, network/VPN, security и log archive в AWS Organization.
+- **Дано:** AWS Management/Security/LogArchive, отдельный Staging account на S1/S2, отдельный Production account с S3; **Network/VPN account необязателен**, Client VPN SAML Entra в staging, когда он нужен.
 - **Когда:** инженер из staging или через офисную VPN пытается получить production DB/SSM доступ, либо удаляет org audit.
 - **Тогда:** доступ заблокирован соответствующими IAM/SCP/routes; CloudTrail management audit и GuardDuty findings поступают в security account с назначенным owner.
 - **Оракул:** negative IAM/network tests и synthetic security finding; cloud services ещё не запущены.
@@ -218,9 +218,9 @@
 
 ### TC-024 — Microsoft Entra ID SAML для инженерного Client VPN
 
-- **Дано:** Network account с AWS Client VPN и IAM SAML provider, Entra ID с MFA/Conditional Access, группа stage engineers.
+- **Дано:** S2 Staging account с AWS Client VPN и IAM SAML provider **в этом же аккаунте**; Entra ID с MFA/Conditional Access, группа stage engineers, VPC target subnet association без обязательного TGW.
 - **Когда:** сотрудник из разрешённой группы входит и пытается подключиться к staging.
-- **Тогда:** SAML federation разрешает доступ к staging private CIDR по Client VPN authorization rules и TGW; production CIDR не маршрутизируется, SAML-вход не даёт AWS IAM прав.
+- **Тогда:** SAML federation разрешает доступ к staging private CIDR через Client VPN authorization rules, target network association, routes и SG; **TGW не требуется для одной staging VPC**. Production CIDR не маршрутизируется, SAML-вход не даёт AWS IAM прав.
 - **Негативный сценарий:** revoked identity, чужая группа или прямой запрос к prod DB/Redis. **Тогда:** auth/route отказывают, событие аудируется.
 - **Оракул:** positive/negative SSO+network tests; Site-to-Site IPsec использует PSK/сертификаты, НЕ SAML.
 
