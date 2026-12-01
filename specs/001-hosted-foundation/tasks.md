@@ -10,7 +10,7 @@
 - [ ] **T-00.2.** Снять baseline MySQL и .NET для понедельничного инцидента: active/idle/waiting connections, max_connections, ADO.NET pool wait, длительные транзакции, slow queries, retries, HTTP RPS. **TC-006, TC-012, TC-015.** Доказательство: воспроизводимый сценарий и протокол до изменений.
 - [ ] **T-00.3.** Проверить размер событий, размер batch p50/p95, concurrency, burst, профиль чтения и рост данных. **TC-006, TC-016, TC-017.** Доказательство: input dataset, сценарии и результат load test. **Блокер:** Q-06/Q-08.
 - [ ] **T-00.4.** Прототип выделения ingestion/AI из TempCore с сохранением контракта on-prem. **TC-005, TC-009.** Доказательство: работающий PoC или честный статус BLOCKED.
-- [ ] **T-00.5.** Проверить Linux-совместимость TempCore и Windows-зависимости для варианта A (Self-hosted OSS). **TC-009, TC-010.** Доказательство: dependency audit/PoC. Пока не проверено — A нельзя объявлять готовым.
+- [ ] **T-00.5.** Проверить Linux-совместимость TempCore и Windows-зависимости для A1/B self-hosted OSS. **TC-009, TC-010.** Доказательство: dependency audit/PoC. Пока не проверено — A1/B нельзя объявлять готовыми.
 
 ## Этап 1. Устранение существующих рисков (недели 1–2)
 
@@ -21,7 +21,7 @@
 ## Этап 2. Управляемая поставка и эксплуатация (недели 3–8)
 
 - [ ] **T-02.1.** Описать инфраструктуру и конфигурации как код, исключить ручные правки окружений. **TC-011.** Доказательство: план изменений + drift check.
-- [ ] **T-02.2.** Настроить **GitHub Actions** cloud deployment c OIDC/STS, GitHub Environments approval, immutable artifact, healthy rollout и rollback кода. TeamCity оставить только для on-prem Dev/QA. Backward-compatible MySQL EXPAND/MIGRATE/SWITCH/CONTRACT с N−1/N и отдельным contract gate. **TC-010.** Доказательство: репетиция развертывания и отката.
+- [ ] **T-02.2.** Настроить **GitHub Actions** cloud deployment c OIDC/STS, GitHub Environments approval, immutable artifact, healthy rollout и rollback кода. TeamCity на legacy Windows Dev/QA/Demo выполняет self-service deploy/rollback по TC-035; AWS pipeline только A2 S2/S3. Backward-compatible MySQL EXPAND/MIGRATE/SWITCH/CONTRACT с N−1/N и отдельным contract gate. **TC-010.** Доказательство: репетиция развертывания и отката.
 - [ ] **T-02.3.** Внедрить журналы, метрики, трассировки, DB saturation, queue backlog и метрики стоимости; настроить алерты. **TC-012, TC-016.** Доказательство: dashboard + synthetic alert.
 - [ ] **T-02.4.** Утвердить границы ownership и выполнить incident drill (включая эскалацию ночью). **TC-015.** Доказательство: учение с журналом времён и корректирующими действиями. **Блокер:** Q-12.
 
@@ -96,3 +96,11 @@ flowchart LR
 - [ ] **T-07.4 / S3–S4:** обосновать OSS revenue support tiers (8×5/24×7), внедрение, миграцию, B2C freemium без нарушения лицензий, отделить projected revenue от cloud/VM costs. **TC-034**. Evidence: product owner-approved pricing and gross-margin sensitivity, zero invented sales.
 
 **Основной дизайн:** [A1/A2/B и OSS-монетизация](../../docs/architecture/13-paid-options-and-oss-economics.md), [эволюция S0–S5](../../docs/architecture/11-stage-aware-architecture.md). Все задачи только PLAN, не runtime evidence.
+
+
+## Дополнения по ревью — NOT STARTED
+
+- [ ] **T-08.1 / S0–S1, TC-035, TC-010/011:** baseline 1–2 дня, TeamCity immutable artifact, Dev/QA/Demo scoped RBAC, versioned deploy, smoke/audit/rollback; QA самостоятельно устанавливает и откатывает, измеряем lead time. [DELIVERY-LEGACY](../../docs/architecture/14-legacy-windows-delivery.md).
+- [ ] **T-08.2 / S0, TC-036:** RCA с симптомами, гипотезами, уровнем уверенности, доступными доказательствами и владельцем; missing historical logs не блокируют S1, privacy/secrets/restore gates обязательны.
+- [ ] **T-08.3 / S2–S3, TC-036:** burst + 15–20 min MySQL outage, ACK ID reconciliation, drain, alert и runbook. NO-GO S3 при провале; PITR/replay отдельный тест.
+- [ ] **T-08.4 / S2 A2, TC-022/033:** проверить IaC topology — ALB и private DB subnet group в двух AZ, app/RDS single-instance, Redis single-node.
