@@ -223,3 +223,7 @@ remote_state {
 **Рекомендуемые официальные источники:** [AWS multi-account](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture/dedicated-accounts.html), [AWS Control Tower](https://docs.aws.amazon.com/controltower/latest/userguide/what-shared.html), [Terraform S3 state](https://developer.hashicorp.com/terraform/language/backend/s3), [Terragrunt documentation](https://terragrunt.gruntwork.io/docs/).
 
 **Подробные спецификации:** [VPN SAML / Microsoft Entra ID](08-identity-and-vpn.md), [GitHub Actions и совместимые миграции MySQL](09-github-actions-and-db-migrations.md), [Redis OSS/ElastiCache](10-redis-role-and-failure.md).
+
+## S2: границы AWS Staging network
+
+В обычном регионе Frankfurt ALB требует минимум две подсети в разных AZ (каждая /27 или крупнее, минимум 8 свободных IP); private RDS DB subnet group также покрывает две AZ. На S2 **один** app EC2 и **один** RDS MySQL Single-AZ, Redis single-node, без standby. В Terraform vpc/alb/db modules проверять distinct AZ IDs и subnet groups; стоимость второго app/DB instance не добавляется только ради сетевой топологии. [ALB subnets](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html#subnets-load-balancer), [RDS subnet groups](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html).
