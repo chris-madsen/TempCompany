@@ -2,6 +2,14 @@
 
 **Статус:** проект дизайна, не утверждён. **Источники:** тестовое задание Brokeree (вымышленный сценарий), [PRD-01](../../docs/prd/01-hosted-b2b.md), [PRD-02](../../docs/prd/02-production-readiness.md). **Спецификация:** [TC-001—TC-017](spec.md). **Дата:** 2026-12-01.
 
+## Развёрнутое проектирование
+
+- [IR-001: инцидент и приёмочные fault-тесты](../../docs/architecture/01-incident-remediation.md)
+- [DDD и DFD](../../docs/architecture/02-ddd-and-dfd.md)
+- [Две схемы self-hosted OSS / Hybrid AWS](../../docs/architecture/03-variants-selfhosted-hybrid.md)
+- [AWS Organization, VPN, Terraform/Terragrunt](../../docs/architecture/04-aws-accounts-and-terraform.md)
+- [Модель стоимости, FinOps и Spot](../../docs/finops/2026-12-cost-model.md)
+
 ## 1. Цель и принцип проектирования
 
 За ~6 месяцев подготовить первый hosted B2B-пилот при бюджете «несколько тысяч долларов/мес» и без реальной истории эксплуатационной готовности. Основной фокус: надёжное подтверждение событий, ограничение области отказа, контроль стоимости, безопасные данные, воспроизводимые обновления и проверяемое восстановление.
