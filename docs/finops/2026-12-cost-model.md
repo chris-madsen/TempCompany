@@ -176,3 +176,18 @@ AWS Spot даёт прерываемую capacity (предупреждение 
 **Вывод для защиты:** Hybrid AWS — стартово разумнее при узкой эксплуатации, но **≈$3.93 тыс./мес с резервом по условной модели без TGW/Site-to-Site (вместо исторических $4.1 тыс.)** — лишь пример pilot на предположениях; полноценная B2C стоимость требует реальных нагрузочных тестов и Pricing Calculator. Self-hosted OSS не становится бесплатным из-за отсутствия лицензионных сборов.
 
 **Подробные технические решения:** [Redis](../architecture/10-redis-role-and-failure.md), [Client VPN c Entra](../architecture/08-identity-and-vpn.md), [GitHub Actions OIDC](../architecture/09-github-actions-and-db-migrations.md).
+
+
+## 10. Отдельная стоимость Client Diagnostics и GenAI Observability
+
+[OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md) добавляет новый необязательный **по бизнес-потоку**, но полезный диагностический поток, который раньше в pilot смету не включался как отдельный источник нагрузки.
+
+**Стресс-пример (НЕ прогноз):** 100 000 одновременно online desktop-агентов × отдельная отправка диагностики раз в 300 сек → **≈333 req/s**; за 8 часов **9 600 000 диагностических запросов**. При дополнительном payload **1 KiB** это **≈9,16 GiB/8ч без TLS/HTTP/logs**. Стоимость может быть выше из-за хранения логов, метрик, traces, CloudWatch/Collector и WAF/ALB тарификации. 100k active ≠ 100k concurrent.
+
+**Финансовая стратегия по стадиям:**
+- S0: инвентаризация уже существующих логов **без новой AWS статьи**; S1: PoC/schema без prod runtime.
+- S2: staging synthetic cost measurement — отдельно diagnostics API/Collector, trace volume, log ingestion.
+- S3: pilot B2B — low-volume sampling/allowlist/retention, отдельный бюджет per tenant/day; это новая потенциальная статья **вне прежней baseline сметы**.
+- S4/S5: cohort sampling, dynamic disable and log-retention caps, cost per 1k agent-days, перегруженные или high-cardinality метрики блокируются.
+
+**Не включать наивно 100% client traces**, иначе эксплуатационные расходы могут быть больше выгоды диагностики. Отдельный heartbeat не нужен, если sync уже даёт нужный health signal. **Нельзя утверждать, что прежние $2 891 / $3 614 в pilot включают новый клиентский telemetry pipeline.** Считать по Pricing Calculator и реальным samples, без выдуманной цены за span.
