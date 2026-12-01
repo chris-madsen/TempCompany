@@ -86,3 +86,13 @@ flowchart LR
 - [ ] **T-06.7 / S5 (M10–12):** sample budget, high-cardinality guards, краткая retention debug и нагрузочный тест worst-case 100k simultaneously online clients *как стресс*, считать \`requests/s\`, network/log costs. **TC-032.** Evidence: DO-07, unit economics и approved caps.
 
 **Дизайн и проверка:** [OBS-CLIENT-001](../../docs/architecture/12-client-and-ai-observability.md). В self-hosted OSS та же логика и тестовые gates, но backend телеметрии Prometheus/Grafana/Loki/Tempo без обязательного AWS. Статус всех задач **NOT STARTED / NOT TESTED**.
+
+
+## Этап 7. A1/A2/B классификация, строгий OSS и монетизация (NOT STARTED)
+
+- [ ] **T-07.1 / S0–S1:** PRD/ADR/README/диаграммы используют исходную маркировку **A paid** (A1 Self-hosted OSS с платным сопровождением, A2 Hybrid AWS) и **B strict OSS**; убедиться, что ни одна стадия не показывает runtime раньше S2/S3. **TC-033**. Evidence: static docs review/cross-links и owner sign-off.
+- [ ] **T-07.2 / S1–S2:** PoC Linux TempCore, OSS license audit (OS/CI/OpenTofu/WAF/IdP/Redis/AI model) и self-hosted OSS inference benchmark на синтетических отчётах. В B нет paid managed components/external LLM. **TC-034**. Evidence: bill of materials, license matrix, quality/latency/CPU/GPU cost.
+- [ ] **T-07.3 / S2–S3:** оценить A1 SLA контракт DBA/backup/edge/LLM, A2 AWS Pricing Calculator до запуска pilot, B self-operated HA+inference TCO; единый профиль нагрузки и DR. **TC-033, TC-034**. Evidence: signed quotes and acceptance gates; без котировки не PASS.
+- [ ] **T-07.4 / S3–S4:** обосновать OSS revenue support tiers (8×5/24×7), внедрение, миграцию, B2C freemium без нарушения лицензий, отделить projected revenue от cloud/VM costs. **TC-034**. Evidence: product owner-approved pricing and gross-margin sensitivity, zero invented sales.
+
+**Основной дизайн:** [A1/A2/B и OSS-монетизация](../../docs/architecture/13-paid-options-and-oss-economics.md), [эволюция S0–S5](../../docs/architecture/11-stage-aware-architecture.md). Все задачи только PLAN, не runtime evidence.
