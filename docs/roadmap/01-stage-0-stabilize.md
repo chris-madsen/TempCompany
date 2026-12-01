@@ -15,6 +15,12 @@
 - [ ] Измерить активных одновременно агентов, p50/p95 batch size, bytes/event, peak events/s vs HTTP RPS. [CAP-001](../architecture/00-capacity-and-system-design-checklist.md).
 - [ ] Зафиксировать product owner решения: сроки хранения, допустимая потеря/задержка, LLM residency/consent, входит ли LLM в бюджет.
 
+## Клиентская и GenAI observability — стадия 01
+
+**S0: только текущие VM, без облака.** Инвентаризировать существующие Windows/desktop-agent logs, error codes, last-successful-sync, локальный backlog и retry. На синтетических данных воспроизвести offline→sync и проверить, что в логах нет URL/окон/токенов. Нового Collector/endpoint не развертывать. **Gate:** доступна диагностика сбоя синхронизации, согласован реестр допустимых данных. **TC-029/032, DO-01/03.**
+
+**Детали и acceptance:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md). **Статус:** NOT STARTED / NOT TESTED.
+
 ## Ответственные и гейты
 
 **Владелец:** .NET lead + platform owner, sysadmins и QA; privacy owner должен быть назначен. **Gate:** нет необезличенных dumps на non-prod, старые ключи отозваны, restore выполнен, causal evidence инцидента и baseline записаны. **Если нет:** план migration to hosted BLOCKED.
