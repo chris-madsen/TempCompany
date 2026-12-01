@@ -12,6 +12,8 @@
 
 ## Deliverables
 
+- [ ] Инвентаризировать TeamCity/Windows Service и роли Dev/QA/Demo; измерить lead time от готовности артефакта до доступного стенда (исходно 1–2 дня); начать безопасный Dev PoC. [DELIVERY-LEGACY](../architecture/14-legacy-windows-delivery.md).
+
 - [ ] P0 безопасность: inventory дампов активности/URL/окон в Dev/QA/Demo, безопасное удаление/обезличивание, ротация ключей DB+LLM, новый секретный канал доставки.
 - [ ] Независимая от DB VM копия MySQL и **фактический** restore в изолированное окружение, журнал реального RTO/RPO.
 - [ ] Снять thread/connection pool, SQL slow query, lock wait и server max_connections; воспроизвести всплеск, выявить основную гипотезу. [IR-001](../architecture/01-incident-remediation.md).
@@ -27,6 +29,6 @@
 
 ## Ответственные и гейты
 
-**Владелец:** .NET lead + platform owner, sysadmins и QA; privacy owner должен быть назначен. **Gate:** нет необезличенных dumps на non-prod, старые ключи отозваны, restore выполнен, causal evidence инцидента и baseline записаны. **Если нет:** план migration to hosted BLOCKED.
+**Владелец:** .NET lead + platform owner, sysadmins и QA; privacy owner должен быть назначен. **Gate:** нет необезличенных dumps на non-prod, старые ключи отозваны, restore выполнен, записаны установленный симптом, доступные свидетельства, ведущие гипотезы, уровень уверенности и пробелы RCA, baseline измерен или запланирован с владельцем. Отсутствие исторических логов клиента **не блокирует S1**. PII/secrets/restore остаются обязательными P0 gates. Hosted S3 блокируется, пока на S2 не доказаны сверка ACK IDs, восстановление очереди после DB outage и доставка алерта дежурному.
 
 **Доказательства:** risk log; secret rotation evidence (без публикации ключей); restore report; anonymized benchmark; incident timeline. **Текущий статус:** NOT RUN.
