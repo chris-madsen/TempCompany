@@ -16,6 +16,12 @@
 - [ ] CI PR security gates: secret scanning, SAST C#/.NET, SCA NuGet/transitive, IaC policy, SBOM. [SEC-001](../architecture/06-security-devsecops.md).
 - [ ] На текущих VM — MySQL/.NET telemetry и алертинг, проверенный pager; в AWS S1 — CloudTrail/базовый security monitoring. **SQS/ALB/Redis latency dashboards только в S2**, когда появятся сервисы. [OBS-001](../architecture/05-observability-autoscaling.md).
 
+## Клиентская и GenAI observability — стадия 02
+
+**S1: схема и PoC, не runtime в AWS.** Версионировать диагностические события, запретить raw PII и prompts, согласовать consent/legal basis, retention, support access, bounded ring buffer, auth scope, sampling и cost limits. PoC tracing клиентской попытки (ActivitySource/Meter если .NET), безопасное подавление недоверенного trace context. **Gate:** отключение diagnostics не ломает Activity Tracking; нет утечек полей. **TC-029/030/032.**
+
+**Детали и acceptance:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md). **Статус:** NOT STARTED / NOT TESTED.
+
 ## Gate
 
 **Владелец:** DevOps/platform owner + .NET release owner + sysadmins, security/privacy reviewer назначается. **Успех:** OIDC STS assume role в пустом Staging account проверен, Terraform state/CI policy и организационный аудит работают, локальный сборочный pipeline не сломан, planned prod VPN-route отсутствует. Реальный deployment приложения и rollback — S2/S3. **Риск:** неполный Security Hub/GuardDuty и стоимость governance. **Статус:** NOT RUN.
