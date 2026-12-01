@@ -146,3 +146,8 @@ AI jobs формируют отчёты вне критического пути
 | Эксплуатация | TC-012, TC-013, TC-015, TC-016 | Alert routing, restore drill, incident drill, cost report |
 
 **Решения архитектора по примеру предлагаются, но владелец не утвердил. Отсутствие approvals не считается PASS. Никакая инфраструктура не развёрнута.**
+
+
+## Приложение — проект Client / GenAI Observability
+
+В [OBS-CLIENT-001](../../docs/architecture/12-client-and-ai-observability.md) добавлены независимый поток клиентской технической диагностики (не business Activity Ledger), W3C/OTel tracing до SQS→SQL, серверные GenAI tokens/model/cost/errors и новые проверки TC-029—TC-032. На S0/S1 нет облачного endpoint; S2 synthetic Staging; S3 B2B pilot-only; S4 cohort evaluation; S5 sampling/cost scaling. **Fail-open diagnostics**, privacy redaction и отсутствие raw prompts в трейсах обязательны для согласования.
