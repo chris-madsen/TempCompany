@@ -1,6 +1,9 @@
 # WAFR-001. Gap-review по AWS Well-Architected — 6 pillars
 
-**Дата:** 2026-12-01. **Статус:** **DESIGN REVIEW / НЕ ПРОЙДЕНА формальная AWS Well-Architected Review**. Здесь выполнен экспертный gap-анализ архитектурного предложения на основании [AWS Well-Architected Framework](https://docs.aws.amazon.com/wellarchitected/latest/userguide/waf.html), а не проверка реально запущенного AWS workload. Примеры account topology и controls — [AWS Multi-Account](04-aws-accounts-and-terraform.md).
+> **Обновление после независимых design reviews 01.12.2026:** топология зависит от стадии. Источник истины о наличии AWS/on-prem ресурсов — [stage architecture](11-stage-aware-architecture.md). **S0** исходные Windows VM, **S1** IAM/GHA/landing zone без runtime, **S2** single-AZ Staging с Client VPN Entra SAML напрямую в staging VPC и Redis single-node, **S3** Prod AWS 2AZ + RDS/Redis HA и ограниченная B2B cohort, **S4–S5** B2C и измеряемое масштабирование. **TGW/Network account/Site-to-Site необязательны**, если нет маршрутизации между несколькими VPC/офисными серверами. Инфраструктурные controls пока PLANNED, не VERIFIED.
+
+
+**Дата:** 2026-12-01. **Статус:** **DESIGN REVIEW / НЕ ПРОЙДЕНА формальная AWS Well-Architected Review**. Отдельный свежий AWS skill-based проход: [finding log](../reviews/2026-12-01-aws-well-architected-design-pass.md), BMAD — [findings](../reviews/2026-12-01-bmad-infrastructure-checklist-pass.md). Здесь выполнен экспертный gap-анализ архитектурного предложения на основании [AWS Well-Architected Framework](https://docs.aws.amazon.com/wellarchitected/latest/userguide/waf.html), а не проверка реально запущенного AWS workload. Примеры account topology и controls — [AWS Multi-Account](04-aws-accounts-and-terraform.md).
 
 **Шкала:** HRI (High Risk Issue) / MRI (Medium Risk Issue) — предварительная классификация по характеру риска, не официальная метка AWS WA Tool. Для официального review нужно создать workload в AWS Well-Architected Tool, пройти вопросы, сохранить milestone и план улучшений.
 
