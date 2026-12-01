@@ -258,6 +258,44 @@
 
 **Подробные спецификации:** [VPN SAML](../../docs/architecture/08-identity-and-vpn.md), [GitHub Actions и миграции](../../docs/architecture/09-github-actions-and-db-migrations.md), [Redis](../../docs/architecture/10-redis-role-and-failure.md), [Golden Signals](../../docs/architecture/05-observability-autoscaling.md).
 
+## Клиентская диагностика, distributed tracing и GenAI
+
+**Статус:** проектное расширение, не факты исходного PDF. **Архитектура и стадии:** [OBS-CLIENT-001](../../docs/architecture/12-client-and-ai-observability.md). Только S2 — AWS Staging; S3 — первый ограниченный production pilot. TC-029—TC-032 не означают, что в S0 уже есть новый telemetry backend.
+
+### TC-029 — Безопасная диагностика desktop-агента
+
+- **Дано:** агент без сети, зависший или заполненный локальный diagnostics ring-buffer; клиент отправляет бизнес-события через существующий агентский буфер.
+- **Когда:** diagnostics export не работает или буфер диагностики превышает заданный лимит.
+- **Тогда:** основная activity-tracking функция и retries не блокируются; low-priority диагностические данные ограниченно теряются, а бизнес-события сохраняются согласно отдельному продуктовому контракту. Логи содержат технические error codes, durations, queue depths, версии, но **не** URL/заголовки окон/токены.
+- **Негативный сценарий:** клиент пытается передать произвольный файл/stack trace с чувствительными данными. **Тогда:** diagnostics API отказывает/redacts и не записывает raw payload.
+- **Оракул:** DO-01/DO-03; измерение CPU, памяти, сети/батареи; unit tests с offline и redaction.
+
+### TC-030 — Корреляция клиентского запроса со сквозной серверной трассой
+
+- **Дано:** синтетическая пачка, повторная попытка отправки и серверные Ingestion, SQS, Consumer и MySQL.
+- **Когда:** клиент передаёт валидный \`traceparent\` или сервер создаёт собственный безопасный корневой trace.
+- **Тогда:** существует проверяемая корреляция client attempt, batch_id, ingress, queue, consumer и SQL commit; SQS использует поддерживаемый trace context/Span Link, retries создают новые spans, но сохраняют stable batch_id.
+- **Негативный сценарий:** клиент передаёт чужие/некорректные \`traceparent\`, \`tracestate\`, baggage или пытается через них получить чужую диагностику. **Тогда:** контекст sanitizes/drops, доступ определяется серверной аутентификацией, трассы не содержат персональных данных.
+- **Оракул:** DO-02/DO-04, integration + adversarial header tests в S2.
+
+### TC-031 — Наблюдаемость серверной генерации AI-отчётов
+
+- **Дано:** AI worker выполняет отчёт через внешнюю LLM, возможны throttling, timeout и retry.
+- **Когда:** отчёт успешно завершён, не успел к deadline или LLM вернула ошибку.
+- **Тогда:** видны версия prompt template, provider/model, latency, request outcome, input/output token usage, затраты, retry count и readiness. Ошибки LLM не препятствуют приёму бизнес-событий.
+- **Негативный сценарий:** стандартная instrumentation пытается записать полный prompt/response, raw URL/окна или другие личные данные. **Тогда:** telemetry redaction/filter блокирует содержание, кроме отдельно утверждённого безопасного synthetic evaluation.
+- **Оракул:** DO-06, fake LLM provider 429/5xx, проверка метрик и payload privacy.
+
+### TC-032 — Privacy, отказоустойчивость и стоимость диагностического контура
+
+- **Дано:** отдельный \`/api/diagnostics\` за существующим edge/ALB в S2/S3, внутренний Collector и ограниченная telemetry backend; 100k агенты — лишь гипотетический стресс-профиль S5.
+- **Когда:** diagnostics gateway недоступен, подделан tenant или клиент превышает квоту, а также при массовой когорте агентов.
+- **Тогда:** Collector не доступен из интернета напрямую; telemetry rate/size/retention quotas и server-derived tenant enforced; все данные проходят allowlist/redaction; бизнес ACK не зависит от Collector. Отчёт показывает diagnostics requests, payload bytes, trace storage и стоимость per 1k agent-days.
+- **Негативный сценарий:** telemetry увеличивает high-cardinality метрики, создаёт вторую историю активности или заставляет масштабировать бизнес-consumers. **Тогда:** security/cost gate FAIL.
+- **Оракул:** DO-01/DO-02/DO-03/DO-05/DO-07; stage-aware security, failure and load tests.
+
+**Владельцы:** клиентская команда, .NET backend, DevOps/platform, privacy/security reviewer и product owner. **Статус реализации:** NOT IMPLEMENTED / NOT TESTED. Открытые решения retention, lawful basis, SDK и telemetry platform требуют approval.
+
 ## Тестовый профиль и ограничения
 
 - **Базовый тест:** 1 млн событий за час в выбранной модели batch/concurrency; также отдельный тест бурстов, а не подмена events/s числом HTTP RPS.
