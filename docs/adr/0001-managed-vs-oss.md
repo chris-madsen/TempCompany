@@ -26,13 +26,13 @@ A1 **покупает** часть сервисного и операционн�
 
 - **S0 (W1–2):** только существующие четыре VM, диагностика клиентской аварии через согласование с клиентом, секреты, клиентские дампы, off-host backup/restore.
 - **S1 (W3–8):** A2 minimal AWS foundation/OIDC без app runtime; A1 платный support/VM Linux PoC; B лицензии Linux/CI/OpenTofu/AI feasibility.
-- **S2 (M3–4):** A2 AWS staging Single-AZ с Redis/SQS/RDS; A1 и B — staging OSS на VM (B также свой LLM inference, A1 external LLM).
+- **S2 (M3–4):** A2 AWS staging: ALB/DB subnet group в двух AZ, app/RDS Single-AZ и Redis single-node, SQS; A1 и B — staging OSS на VM (B также свой LLM inference, A1 external LLM).
 - **S3 (M5–6):** A2 AWS 2AZ hosted pilot; A1 собственные VM HA + paid SLA; B собственные OSS VM HA + self-hosted LLM. Только подтверждённая выбранная архитектура проходит gate.
 - **S4–S5:** B2C beta cohorts и рост строго по measured concurrency, capacity и cost; cells/DR по отдельному ADR, не по календарю.
 
 ## Условия принятия
 
-1. Без реального backup/restore, очистки клиентских данных на non-prod, ротации secrets и MySQL/RCA нельзя переходить к hosted запуску.
+1. Без реального backup/restore, очистки клиентских данных на non-prod, ротации secrets и проверенных на S2 сценариев burst/DB outage, ACK reconciliation, drain и alert нельзя переходить к hosted запуску. Отсутствие исторических RCA-материалов не блокирует S1.
 2. Без TempCore .NET PoC и доказательства idempotency/backpressure/DB connection budget нельзя обещать независимый ingest.
 3. Для A2 нужен **новый AWS Pricing Calculator**, включая WAF/Cloudflare, Redis, LLM, security, Client VPN (если нужен) и support, поскольку иллюстративный S3 уже ≈$3.93k с резервом ДО части затрат.
 4. Для A1 нужны договор/цена DBA/on-call/offsite backup и независимые VM failure domains.
