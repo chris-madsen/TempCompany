@@ -1,5 +1,7 @@
 # REVIEW-BMAD-2026-12-01 — Infrastructure & DevOps, независимый 16-раздельный checklist
 
+> **ИСТОРИЧЕСКАЯ ВЕРСИЯ — маркировка A/B в этом файле устарела.** Актуально по исходному PDF: **A = платные сервисы (A1 Self-hosted OSS с paid support/backup/LLM, A2 Hybrid AWS)**; **B = strict OSS**, включая собственное OSS LLM inference. Для текущего решения использовать [ADR-0001](../adr/0001-managed-vs-oss.md), [ARCH-OPTIONS](../architecture/13-paid-options-and-oss-economics.md), [стадийный дизайн](../architecture/11-stage-aware-architecture.md). Исходные выводы ревью сохранены как исторические.
+
 **Объект:** https://github.com/chris-madsen/TempCompany, baseline tree \`bcce5832d9ca2c813aa3ef64124ee6df085ef082\`. **Метод:** отдельный проход по [BMAD Infrastructure & DevOps](https://github.com/matthew-on-git/bmad-module-infrastructure-devops), конкретно \`infrastructure-checklist.md\` из \`skills/bmad-agent-devops/references/data/\` и workflow \`review-infrastructure\`. **Статус:** адаптированный **неинтерактивный document-only checklist review**, не запуск зарегистрированного BMAD agent Alex и не его формальный collaborative workflow (там обязательны user menus/approvals). Пользователь ранее потребовал действовать без дополнительных остановок. IaC, сеть, AWS и код TempCore не развёрнуты.
 
 **Проверка независима от прохода WA:** фокус не только на облаке, но на соответствии вымышленному заданию, сети, rollout, ответственности, лицензиях, проектной совместимости, документации и реальном количестве операторов.
