@@ -80,7 +80,7 @@ flowchart LR
   OBS --> OPS["SLO dashboards / on-call / FinOps"]
 ```
 
-**Граница доверия:** внутренний OTel Collector **не открыт напрямую в интернет**. Для интернет-клиента — отдельный аутентифицированный, ограниченный gateway/API; внутри AWS — Collector с private network/IAM/SG и downstream telemetry. Поддерживаемый stack Hybrid B: .NET OTel SDK + private Collector → CloudWatch/допустимое trace backend, приём через защищённый HTTP API. В Self-hosted A: private Collector → Prometheus/Grafana/Loki/Tempo (или эквивалент OSS). **Никакой новый сервис не появляется на S0 автоматически.**
+**Граница доверия:** внутренний OTel Collector **не открыт напрямую в интернет**. Для интернет-клиента — отдельный аутентифицированный, ограниченный gateway/API; внутри AWS — Collector с private network/IAM/SG и downstream telemetry. Поддерживаемый stack A2 paid Hybrid AWS: .NET OTel SDK + private Collector → CloudWatch/допустимое trace backend, приём через защищённый HTTP API. В Self-hosted A: private Collector → Prometheus/Grafana/Loki/Tempo (или эквивалент OSS). **Никакой новый сервис не появляется на S0 автоматически.**
 
 ### Корреляция через очередь
 
@@ -154,7 +154,7 @@ sequenceDiagram
 
 **Gate:** 100k-active envelope пересчитан с diagnostics RPS/GB, пробной нагрузкой, privacy deletion, аудируемым support access и cost alerts. Нельзя объявить «выдерживает 100k» только по прогнозу.
 
-### Альтернатива A — Self-hosted OSS
+### Альтернативы A1 paid Self-hosted OSS и B strict OSS
 
 Те же **S0→S5 gates и контракт**, но в собственной сети: stage/production diagnostic ingress через OSS reverse proxy, внутренняя OTel Collector / Prometheus/Grafana/Loki/Tempo, независимая retention/backup/HA политики, измеренные host resources. Не обещать zero-cost: расходы на storage, CPU, дежурства и security остаются. Перенос Windows клиента на Linux для observability **не требуется**, перенос серверного TempCore — отдельный PoC.
 
