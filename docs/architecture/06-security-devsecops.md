@@ -109,3 +109,17 @@ flowchart LR
 - **CI:** Cloud deploy только GitHub Actions OIDC с узкой STS доверительной политикой, environment approvals, SCA/SAST/secret/terraform checks; TeamCity не имеет production IAM роли. [Pipeline](09-github-actions-and-db-migrations.md).
 - **Redis:** TLS/ACL, private subnets, tenant-scoped keys, TTL, cache-only, ограниченная fallback к БД, запрет PII в кэше. [Cache](10-redis-role-and-failure.md).
 - **Миграции:** SQL N−1/N совместимость; автоматическое выполнение DROP/RENAME в одном релизе с кодом запрещено, contract в отдельном manual gate.
+
+
+## 7. Клиентская telemetry: отдельная поверхность атаки и риск скрытого мониторинга
+
+[OBS-CLIENT-001](12-client-and-ai-observability.md) вводит **предлагаемый** diagnostics contract, а не сбор дополнительных действий сотрудника.
+
+- \`/api/diagnostics\` за существующим WAF/ALB с отдельными auth scopes и лимитами количества/размера; private Collector **не открыт** в интернет.
+- Server-derived tenant, проверка версии schema и allowlist полей; запрет URL/окон, скриншотов, тела бизнес-событий, API tokens, raw LLM prompts/outputs, любых произвольных client log files.
+- Client-supplied traceparent/tracestate/baggage — недоверенные; sanitize/drop, не использовать для аутентификации, не экспонировать чужие traces; authorization/access logs ограничены scope поддержки.
+- Redaction и privacy/retention/deletion tests обязательны для каждого изменения schema; законность и уведомление пользователей согласует privacy owner. Агент является **time tracker**, его техлоги не должны создавать скрытый параллельный monitoring.
+- На S0 не разворачиваем новых публичных сервисов; на S2 — только synthetic Staging, на S3 — pilot tenants; support-mode по явной политике, bounded ring buffer и автоматическое ограничение объёма.
+- SAST/SCA для desktop agent instrumentation, DAST/fuzz staging diagnostic route, secret scan и negative tenant trace read; tests DO-01—DO-07.
+
+**Gate:** collector failure не влияет на Activity Collection, raw PII не попадает в telemetry, нет direct-to-Collector ingress, и стоимость/поддержка утверждены отдельно.
