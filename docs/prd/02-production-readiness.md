@@ -89,3 +89,15 @@
 Бюджет «несколько тысяч долларов» ещё не подтверждён сметой. Вариант A (Self-hosted OSS) не содержит платных лицензий или managed-сервисов, но несёт значительную внутреннюю стоимость сопровождения. Linux-совместимость TempCore не доказана. Полноценная disaster-recovery архитектура регионами и отдельный штат DBA/on-call исключены из первого этапа, если бизнес не изменит требования.
 
 **Решение владельца:** НЕ ПОЛУЧЕНО. До утверждения это набор предлагаемых требований, а не SLA клиента.
+
+
+## 8. Расширение требований к client telemetry и GenAI (не согласовано)
+
+| ID | Наблюдаемое поведение / требование | Приёмка |
+| --- | --- | --- |
+| **TC-029** | Ограниченный буфер и безопасные диагностические события desktop-агента, не блокирующие основной сбор активности | Offline/collector-down fail-open, redaction и контролируемый объём |
+| **TC-030** | Client HTTP attempt → Ingestion → SQS → Consumer → SQL с безопасными trace contexts и retries | Synthetic batch trace; negative tests на forged \`traceparent\` / baggage |
+| **TC-031** | Серверные AI/LLM метрики model, tokens, latency, errors, retries, cost и completion deadlines | Fake LLM throttling; отсутствие raw prompts/outputs |
+| **TC-032** | Защищённый Diagnostics API, приватный Collector и cost/privacy budgets на S2+, без новой AWS нагрузки в S0 | Flood, PII leak, collector outage, cost-per-agent stress |
+
+**Приоритет:** S0 изучаем существующий клиент, S1 согласуем schema и privacy, S2 демонстрируем end-to-end на synthetic staging, S3 пилотируем малый scope, S4/S5 постепенно расширяем при подтверждённой стоимости. **Источники:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md), [SDD spec](../../specs/001-hosted-foundation/spec.md). Правовое основание обработки технических логов пользователя не считается автоматически полученным.
