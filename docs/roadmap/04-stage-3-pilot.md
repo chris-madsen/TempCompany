@@ -16,6 +16,12 @@
 - [ ] SAST/DAST/SCA/secret/IaC policy gate, GDPR/privacy review, AWS Well-Architected gap remediation и официальный WA Tool review при наличии workload. [WAFR](../architecture/07-aws-well-architected-review.md).
 - [ ] Actual AWS Price Calculator + Cloudflare/WAF/GuardDuty/LLM budget, daily cost alerts, SLO dashboards, план расширения. [FinOps](../finops/2026-12-cost-model.md).
 
+## Клиентская и GenAI observability — стадия 04
+
+**S3: Production только для B2B pilot tenants.** Минимальная техническая диагностика sync failures, queue-age, last-successful-sync, версий; sampled client→server tracing, AI token/error/cost dashboards. Diagnostics API с schema allowlist, tenant auth, quotas; collector отказ не нарушает durable ACK. Проверить on-call alert на массовую деградацию и privacy/cost approval. **Gate:** TC-029—032, synthetic evidence, controlled rollout; не подключать все коробочные клиенты. 
+
+**Детали и acceptance:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md). **Статус:** NOT STARTED / NOT TESTED.
+
 ## Gate
 
 **Владелец:** Product owner approves release; .NET/DevOps + privacy/security owner + QA submit evidence. **Успех:** отсутствуют неисправленные блокирующие P0 privacy/security/data-loss риски, подтверждены реальные RTO/RPO, пилот работает с включённым rollback/kill switch. **Нельзя:** мигрировать 200 компаний сразу или заявлять готовность B2C. **Статус:** NOT RUN.
