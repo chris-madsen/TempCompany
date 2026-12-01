@@ -54,9 +54,13 @@ flowchart LR
 
 Приближённый лимит: **Σ(число инстансов workload × верхняя граница connection pool) + административный резерв ≤ безопасный лимит MySQL**. Не считать, что все соединения постоянно заняты; измерить реальную пропускную способность CPU/IOPS/транзакций и установить отдельные пулы для web, AI и consumers. Простое повышение max_connections не является исправлением причины.
 
+### Redis не должен породить новый инцидент
+
+В обоих вариантах Redis — кэш чтения и краткоживущие rate-limit counters, а не queue/источник истины. При потере Redis или eviction storm нагрузка на MySQL может внезапно возрасти (**cache stampede**). Поэтому guarded DB fallback, ограничение конкурентных SQL-запросов, TTL/key versioning и bounded timeouts обязательны. Алерт по Redis miss rate вместе с DB pool waits обнаруживает такой путь отказа раньше 5xx.
+
 ## 5. Метрики и автоматические реакции
 
-Предлагаются dashboard и алерты по DB connections/pool waits, long transactions/locks, ingestion RPS/error rate и p95 latency, queue depth/oldest age, DLQ, backlog drain rate, worker restarts, retry storms. Начальные пороги по проценту пула — **гипотезы**, а не SLA; их подтвердить нагрузочным тестом. Каждый критический алерт содержит owner, dashboard и runbook.
+**Golden Signals** (Latency, Traffic, Errors, Saturation) должны быть разложены на ingestion, queue→SQL, web+Redis, AI и сетевой доступ. Предлагаются dashboard и алерты по DB connections/pool waits, long transactions/locks, ingestion RPS/error rate и p95 latency, queue depth/oldest age, DLQ, backlog drain rate, worker restarts, retry storms. Начальные пороги по проценту пула — **гипотезы**, а не SLA; их подтвердить нагрузочным тестом. Каждый критический алерт содержит owner, dashboard и runbook.
 
 ## 6. Проверка исправления: обязательные fault tests
 
@@ -69,6 +73,8 @@ flowchart LR
 | IR-05 | Медленные SQL и saturation соединений | Алерт приходит раньше полного отказа; app показывает управляемую деградацию |
 | IR-06 | Восстановление MySQL из backup/PITR | Зафиксированы фактические RTO/RPO и возможные расхождения с удалёнными из очереди сообщениями |
 | IR-07 | Потеря VM/AZ или прерывание Spot-воркера | Потеря compute не приводит к потере уже долговременно сохранённых сообщений |
+| IR-08 | Redis primary failover / кэш очищен и массовый cache miss | SQL fallback ограничен, нет повторного насыщения MySQL; данные событий не потеряны |
+| IR-09 | GitHub Actions deploy новой версии со схемой S+1 | Старая и новая версии N−1/N продолжают работать, откат кода без SQL downgrade |
 
 **Доказательство:** фиксированный набор event IDs и повторных запросов, отчёт с нагрузкой и временем, digest результата в БД, графики очереди/латентности, протокол восстановления. Пока это только **план тестов**, никаких PASS не заявлено.
 
