@@ -118,3 +118,17 @@ flowchart LR
 - Раз в квартал: ретроспектива SLO/Error budget, disaster recovery exercise и Well-Architected review.
 
 **Официальные источники:** [AWS backlog per EC2 instance](https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-using-sqs-queue.html); [AWS Target Tracking](https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-scaling-target-tracking.html); [AWS Performance pillar autoscaling](https://docs.aws.amazon.com/wellarchitected/latest/framework/perf02-bp04.html). **Пороговые цифры — не официальные рекомендации AWS для TempCompany, а иллюстративные гипотезы.**
+
+
+## 7. Дополнение: desktop-агент и GenAI — отдельные наблюдаемые потоки
+
+**Source of truth:** [OBS-CLIENT-001 — stage-aware architecture](12-client-and-ai-observability.md). Нынешняя диаграмма с CloudWatch/OTel описывает **серверный** путь. Клиентского diagnostics endpoint/Collector в S0/S1 нет; на S2 он тестовый, на S3 — только pilot cohorts.
+
+| Подсистема | Метрический минимум | Логи и traces | Scale rule |
+| --- | --- | --- | --- |
+| Desktop agent sync | sync_failed / attempt, last_successful_sync_age, pending_batch_count/oldest_age, duration_p95, update failures | Redacted error code, version, sampled batch HTTP attempt span | **Не scale business DB**; при массовой деградации искать agent version/API/queue |
+| Diagnostics API | accepted/rejected per scope, bytes/s, 401/403/429, invalid schema, redaction rejects, export failures | Trace ingest only with sanitized client context, no raw activity payload | Rate/bytes caps, independent sizing по **diagnostics RPS** |
+| OTel Collector + backend | queue/memory, dropped telemetry, export errors, trace GB/day, cost/agent-days | Private network, sampling, strict retention and redaction | Sampling/downsampling прежде дорогого scale-out |
+| GenAI report worker | model/template version, provider latency, errors 429/5xx, retries, input/output tokens, estimated cost/report, deadline | Safe spans, no raw prompts/outputs, version pinned semantic conventions | Scale worker only within external LLM quota and cost cap |
+
+**Security:** untrusted \`traceparent\` не является identity; контекст из SQS используется для связки spans, а не для auth. 100k simultaneously online clients с диагностикой каждые 5 минут означают +333 req/s — **отдельная capacity-модель**, не серверный бизнес RPS. Все пороги примерные и требуют бенчмарка.
