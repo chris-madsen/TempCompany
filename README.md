@@ -20,7 +20,8 @@ flowchart LR
   IN --> Q[("Durable queue")]
   Q --> C["Bounded idempotent consumers"]
   C --> DB[("MySQL")]
-  Q -.->|"durable write → HTTP ACK"| AG
+  Q -.->|"durable write confirmed"| IN
+  IN -.->|"HTTP ACK"| AG
   U["Web users"] --> W["Web/API"]
   W --> DB
   W --> R[("Redis cache")]
