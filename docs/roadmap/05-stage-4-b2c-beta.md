@@ -15,6 +15,12 @@
 - [ ] Перемерить RPS/events/s для реальной доли concurrent users, p95 batch size и bytes/event; повторить SQL/queue stress, поднимать ASG только по capacity и SLO. [CAP-001](../architecture/00-capacity-and-system-design-checklist.md).
 - [ ] Проверить privacy breach drills, B2C cross-tenant authorization tests, зависимость от LLM и retry costs.
 
+## Клиентская и GenAI observability — стадия 05
+
+**S4: расширение по beta cohorts, не массовый rollout.** Диагностика версий/обновлений и редкий авторизованный support-mode по privacy policy; детектирование «молчащих» агентов не должно путать выключенный ноутбук с аварией. AI evaluations на синтетических/разрешённых данных, cost per report/cohort, quotas, sampling. **Gate:** privacy и unit economics доказаны, основной клиентский workload не деградирует. **TC-031/032.**
+
+**Детали и acceptance:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md). **Статус:** NOT STARTED / NOT TESTED.
+
 ## Gate
 
 **Владелец:** Product owner + .NET lead + DevOps + QA + privacy/security owner. **Успех:** несколько когорт стабильно выполняют SLO, нет утечки данных, себестоимость tenant и LLM укладываются в согласованный продуктовый бюджет. **Если cost > budget:** ограничить тариф/квоты/рост, а не игнорировать счет. **Статус:** NOT RUN.
