@@ -1,5 +1,8 @@
 # Две целевые архитектуры: Self-hosted OSS и Hybrid AWS
 
+> **Обновление после независимых design reviews 01.12.2026:** топология зависит от стадии. Источник истины о наличии AWS/on-prem ресурсов — [ARCH-STAGES](11-stage-aware-architecture.md). **S0** исходные Windows VM, **S1** IAM/GHA/landing zone без runtime, **S2** single-AZ Staging с Client VPN Entra SAML напрямую в staging VPC и Redis single-node, **S3** Prod AWS 2AZ + RDS/Redis HA и ограниченная B2B cohort, **S4–S5** B2C и измеряемое масштабирование. **TGW/Network account/Site-to-Site необязательны**, если нет маршрутизации между несколькими VPC/офисными серверами. Инфраструктурные controls пока PLANNED, не VERIFIED.
+
+
 **Статус:** проект на обсуждение. **Основание:** «Brokeree test.pdf» (вымышленный сценарий). **Ориентир запуска:** hosted B2B pilot за ~6 месяцев. **Связанные документы:** [DDD и DFD](02-ddd-and-dfd.md), [инцидент](01-incident-remediation.md), [AWS account topology](04-aws-accounts-and-terraform.md), [FinOps](../finops/2026-12-cost-model.md).
 
 ## 0. Принцип и ограничения
@@ -8,7 +11,7 @@
 
 Оба варианта имеют одну логическую модель: HTTPS ingress → durable queue → bounded idempotent consumers → MySQL, отдельно Web/API и AI job. Эти процессы не возникают автоматически: сейчас TempCore — один Windows Service. Нужен **.NET PoC выделения**. До PoC это целевое состояние, не работающее описание текущей системы.
 
-## 1. Вариант A: полностью self-hosted OSS
+## 1. Вариант A: полностью self-hosted OSS (описание S3 target, НЕ S0–S2)
 
 ### Логическая deployment-схема
 
@@ -81,7 +84,7 @@ primary + replica + Sentinel")]
 
 ---
 
-## 2. Вариант B: Hybrid AWS — on-prem Dev/QA, AWS Staging/Prod
+## 2. Вариант B: Hybrid AWS (описание S3 target, НЕ S0–S2) — on-prem Dev/QA, AWS Staging/Prod
 
 ### Почему такое разделение
 
