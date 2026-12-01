@@ -1,5 +1,7 @@
 # REVIEW-CROSSWALK — замечания → архитектурные правки по стадиям
 
+> **ИСТОРИЧЕСКАЯ ВЕРСИЯ — маркировка A/B в этом файле устарела.** Актуально по исходному PDF: **A = платные сервисы (A1 Self-hosted OSS с paid support/backup/LLM, A2 Hybrid AWS)**; **B = strict OSS**, включая собственное OSS LLM inference. Для текущего решения использовать [ADR-0001](../adr/0001-managed-vs-oss.md), [ARCH-OPTIONS](../architecture/13-paid-options-and-oss-economics.md), [стадийный дизайн](../architecture/11-stage-aware-architecture.md). Исходные выводы ревью сохранены как исторические.
+
 **Два независимых design-only прохода:** [AWS Well-Architected skill-guided](2026-12-01-aws-well-architected-design-pass.md), [BMAD 16-section checklist-guided](2026-12-01-bmad-infrastructure-checklist-pass.md). Дата: 2026-12-01. Контрольная версия до ревью: tree b c c e 5 8 3 2 (точный baseline SHA записан в обоих отчётах).
 
 **Ключевая оговорка:** «DESIGN UPDATED» означает, что исправлена **документация будущего решения**. Это **не** означает deployment, WAFR compliance, тесты, работающий SLO или устранение реального инцидента. Критерии acceptance из [ARCH-STAGES](../architecture/11-stage-aware-architecture.md) остаются неисполненными до фактических подтверждений.
