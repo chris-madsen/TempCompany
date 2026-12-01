@@ -133,3 +133,12 @@ Redis не образует самостоятельный доменный ко
 Нет оснований внедрять Service Mesh, Kafka, Event Sourcing, отдельную команду платформенных микросервисов или распределённый GraphQL. Пока нет фактического SQL-профиля и RPS, расширение количества компонентов увеличивает область эксплуатационного риска. DDD помогает назвать ownership и контракт, но **не является целью само по себе**.
 
 **Открытые вопросы:** точный контракт .NET TempCore и агента, версии клиента, GDPR/retention, allowed LLM payload, реальный tenant isolation model. Предложенные контексты имеют статус DRAFT.
+
+
+## 7. Граница DDD для технической диагностики (не новый бизнес-контекст)
+
+**Desktop diagnostics и GenAI telemetry — cross-cutting infrastructure concern**, а не ещё один доменный журнал Activity Ledger. Их нельзя использовать для восстановления пользовательской истории активности, оплачиваемой бизнес-логики или контроля поведения сотрудников.
+
+**Два DFD-потока:** бизнес-данные Desktop Agent → Ingestion → Queue → MySQL; отдельно ограниченные технические ошибки и агрегаты Desktop Agent → Diagnostics API → private Collector → Metrics/Logs/Traces. В AI Reports на сервере instrument provider/model/tokens/cost; raw prompts/outputs запрещены по умолчанию. Корреляция проходит по stable batch_id и безопасному trace context, но не даёт прав доступа.
+
+**Реальные диаграммы, S0–S5 и acceptance:** [OBS-CLIENT-001](12-client-and-ai-observability.md), [SDD TC-029—032](../../specs/001-hosted-foundation/spec.md). **Никаких client AI reasoning/tool traces:** локальная LLM в исходном задании не заявлена.
