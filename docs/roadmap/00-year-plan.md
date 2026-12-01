@@ -12,7 +12,7 @@
 
 **Режимы PDF:** **A — платные сервисы**, реализации **A1** собственные OSS runtime VM с paid DBA/backup/edge/LLM, **A2** Hybrid AWS managed; **B — 100% OSS** без платных лицензий/managed-сервисов на unmanaged VM, включая **собственное AI inference**. Никакой обратной нумерации. **A2 остаётся предварительным фаворитом**, A1 — платная self-hosted альтернатива, B — полностью OSS до доказательства совместимости Linux, OSS CI/IaC, модели AI и on-call.
 
-**Принципы стадийности:** S0=исходные 4 VM/клиентский инцидент и безопасность; S1=A2 AWS baseline без workload, A1/B Linux+licenses/support PoC; S2=A2 AWS Staging Single-AZ с Redis/SQS/RDS, A1/B VM staging; S3=A2 Prod AWS 2AZ B2B limited pilot, A1 paid-service VM HA pilot, B self-operated OSS VM HA+local LLM; S4 B2C beta, S5 measured scaling. **Нельзя считать client-owned incident эксплуатационной аварией AWS**. TGW/Network account/Site-to-Site необязательны; Cloud Client VPN Entra SAML — только A2 Stage.
+**Принципы стадийности:** S0=исходные 4 VM/клиентский инцидент и безопасность; S1=A2 AWS baseline без workload, A1/B Linux+licenses/support PoC; S2=A2 AWS Staging (2 AZ network, app/RDS Single-AZ) с Redis/SQS/RDS, A1/B VM staging; S3=A2 Prod AWS 2AZ B2B limited pilot, A1 paid-service VM HA pilot, B self-operated OSS VM HA+local LLM; S4 B2C beta, S5 measured scaling. **Нельзя считать client-owned incident эксплуатационной аварией AWS**. TGW/Network account/Site-to-Site необязательны; Cloud Client VPN Entra SAML — только A2 Stage.
 
 **FinOps:** S3 A2 условно ≈$3,932/мес с резервом 25% **до части WAF/security/LLM**, A1 VM TCO **плюс** внешний DBA/edge/LLM по котировке, B VM TCO **плюс** свой AI inference/24×7 по замерам. B может зарабатывать на поддержке/внедрении/обучении и B2C freemium; это выручка от услуг, а не бесплатная эксплуатация.
 
@@ -66,7 +66,7 @@ flowchart LR
 
 ### 0 — Stabilize & Discover (первые две недели)
 
-**Задачи:** ротировать пароли/LLM ключи; удалить реальные клиентские дампы из Dev/QA; вынести backup c DB VM и выполнить restore; снять .NET pool/MySQL telemetry; воспроизвести понедельничный инцидент. Проверить агентский retry/события batch и Linux compatibility. **Выход:** подтверждённая причина/список конкурирующих гипотез, baseline bytes/batch/RPS/SQL, staging fixtures, независимые backup. **Владельцы:** .NET lead + DevOps owner + sysadmins, QA проверяет.
+**Задачи:** ротировать пароли/LLM ключи; удалить реальные клиентские дампы из Dev/QA; вынести backup c DB VM и выполнить restore; снять .NET pool/MySQL telemetry; зафиксировать симптом, гипотезы и предел уверенности исторической RCA; воспроизвести burst/DB outage на S2. Проверить агентский retry/события batch и Linux compatibility. **Выход:** записанные симптомы, конкурирующие гипотезы, уровень уверенности (утраченные логи не блокируют S1), baseline bytes/batch/RPS/SQL, staging fixtures, независимые backup. **Владельцы:** .NET lead + DevOps owner + sysadmins, QA проверяет.
 
 **Stop conditions:** не доказан safe backup; реальные sensitive dumps продолжают распространяться; нет владельца инцидента.
 
@@ -74,13 +74,13 @@ flowchart LR
 
 **Задачи:** выбрать режим A (A1 paid self-hosted OSS или A2 paid Hybrid AWS) либо B (строго OSS) и предварительный cost envelope; AWS Organizations minimal baseline (Management, Security, Log Archive, пустой Staging), IAM Identity Center/MFA, SCP/CloudTrail/GuardDuty по стоимости, Terraform/Terragrunt state и policy. GitHub Actions OIDC roles для будущего staging, PR security checks и мониторинг текущих VM. **Код в AWS пока не развёрнут**: Client VPN Entra SAML и полноценный stage release только S2; Prod ASG/RDS и prod environment approval только S3; TGW/Network/Tooling accounts опциональны при позднейшей необходимости.
 
-**Выход:** staging account/bootstrap и IAM/OIDC доступны, организационный audit проверен; нет облачного приложения/Prod runtime. Ручной RDP для legacy on-prem устраняется по отдельному плану; испытания cloud deployment/rollback выполняются с S2. **Владельцы:** platform owner, security reviewer, release owner, sysadmins. **Gate:** устранены P0 IAM/secrets/network findings.
+**Выход:** staging account/bootstrap и IAM/OIDC доступны, организационный audit проверен; нет облачного приложения/Prod runtime. На S1 QA самостоятельно устанавливает и откатывает сборку TeamCity на текущем Windows QA, Dev/Demo имеют отдельные права, smoke и аудит; измерен lead time против 1–2 дней. Испытания cloud deployment/rollback — S2. [Legacy delivery](../architecture/14-legacy-windows-delivery.md). **Владельцы:** platform owner, security reviewer, release owner, sysadmins. **Gate:** устранены P0 IAM/secrets/network findings.
 
 ### 2 — Architecture & Staging (месяцы 3–4)
 
 **Задачи:** PoC разделения TempCore, ingress→durable SQS→bounded idempotent consumer→MySQL; **Redis read-cache/tenant quotas**, протестировать его failover/SQL fallback; фоновый AI workload; SLO и autoscaling по batches/s и backlog/worker; Cross-tenant negative tests; WAF/Cloudflare origin lock; ZAP DAST в staging. Run capacity baseline 1M events/hour + burst 2k/10k requests/s в отдельном stress-test, DB outage 15–20 мин, DLQ/replay.
 
-**Выход:** тестовый протокол ACK reconciliation, SQL throughput, N-1 capacity, масштабирование + DB connection guardrails, privacy proof. **Gate:** причинно-следственная цепочка инцидента устранена и подтверждена тестами; если нет — нет запуска hosted.
+**Выход:** тестовый протокол ACK reconciliation, SQL throughput, N-1 capacity, масштабирование + DB connection guardrails, privacy proof. **Gate:** воспроизводимый burst/DB outage, сверка ACK batch IDs с MySQL, отсутствие дублей в тесте, drain и alert дежурному доказаны; если нет — нет запуска hosted. Историческая точная RCA не обязательна.
 
 ### 3 — Hosted B2B Pilot (месяцы 5–6)
 
@@ -143,3 +143,6 @@ EKS/Kubernetes на всех workload ради самого Kubernetes, полн
 | S5 (M10–12) | Real-world telemetry capacity, cardinality/sampling/retention budgets; worst-case 100k online stress | Скрытый дополнительный activity tracking |
 
 **Stage gate:** при отказе telemetry не отказывать в durable ACK бизнес-событий; нельзя собирать raw URL/window titles, токены, полный prompt/output в metrics/logs/traces. Для реализации требуется approval владельца privacy, стоимость telemetry и действительный тест. **SDD:** [TC-029—TC-032](../../specs/001-hosted-foundation/spec.md), [задачи](../../specs/001-hosted-foundation/tasks.md). Статус **NOT STARTED**.
+
+
+**Общие уточнения gates:** S0 — исторический RCA с неопределённостью, P0 security/restore обязательны; S1 — self-service Dev/QA/Demo (TC-035); S2→S3 — проверяемый fault scenario (TC-036). A2 сеть S2 в двух AZ, но app/RDS single-instance. [Стадийная архитектура](../architecture/11-stage-aware-architecture.md).
