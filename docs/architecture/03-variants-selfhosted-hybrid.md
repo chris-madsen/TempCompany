@@ -5,13 +5,15 @@
 
 **Статус:** проект на обсуждение. **Основание:** «Brokeree test.pdf» (вымышленный сценарий). **Ориентир запуска:** hosted B2B pilot за ~6 месяцев. **Связанные документы:** [DDD и DFD](02-ddd-and-dfd.md), [инцидент](01-incident-remediation.md), [AWS account topology](04-aws-accounts-and-terraform.md), [FinOps](../finops/2026-12-cost-model.md).
 
-## 0. Принцип и ограничения
+## 0. Принцип, маркировка и ограничения
 
-**Вариант A — Self-hosted OSS**: полностью open-source на собственных/арендованных VM. **Вариант B — Hybrid AWS**: Dev/QA остаются on-prem, staging/prod в отдельных AWS accounts с managed services. **Примечание:** в оригинальном PDF работодателя буквы обратные: A=платные сервисы, B=OSS; здесь A/B переставлены по просьбе кандидата, при сдаче следует вернуть оригинальную маркировку.
+**Оригинальное PDF:** **A = платные сервисы**, **B = полностью OSS**. Технические реализации теперь три: **A1 = paid Self-hosted OSS runtime (покупаем SLA/backup/edge/LLM)**, **A2 = paid Hybrid AWS (RDS/SQS/ElastiCache/EC2/GHA)**, **B = strict OSS full self-operated**. Никаких прежних инверсий A/B.
 
-Оба варианта имеют одну логическую модель: HTTPS ingress → durable queue → bounded idempotent consumers → MySQL, отдельно Web/API и AI job. Эти процессы не возникают автоматически: сейчас TempCore — один Windows Service. Нужен **.NET PoC выделения**. До PoC это целевое состояние, не работающее описание текущей системы.
+S0 — только имеющиеся Windows VM; S1 — выбор решения/контрактов и foundations; S2 — отдельные тестовые стенды; S3 — production pilot; S4–S5 — B2C по фактической нагрузке. Диаграммы ниже описывают **S3 target**, а не уже развёрнутую систему. [Пошаговая карта](11-stage-aware-architecture.md), [три модели и коммерческая экономика B](13-paid-options-and-oss-economics.md).
 
-## 1. Вариант A: полностью self-hosted OSS (описание S3 target, НЕ S0–S2)
+**Shared logical pipeline:** HTTPS ingress → durable queue → bounded idempotent consumer → MySQL, Web/API+Redis и AI jobs отдельно. Сегодня TempCore — один Windows Service, его разделение требует .NET PoC.
+
+## 1. Вариант B: полностью Open Source, собственная эксплуатация (S3 target)
 
 ### Логическая deployment-схема
 
@@ -33,7 +35,7 @@ flowchart TB
       WEB["Web/API VM-1/2"]
       REDISA[("Redis OSS 8 cache
 primary + replica + Sentinel")]
-      AI["AI workers: Linux VM / systemd"]
+      AI["AI workers + локальная OSS LLM модель/serving: Linux VM/systemd"]
       OBS["Prometheus/Grafana/Loki\nAlertmanager + runbooks"]
     end
     BK["Шифрованный backup в независимом здании/провайдере"]
@@ -66,7 +68,7 @@ primary + replica + Sentinel")]
 | DB | MySQL Community InnoDB Cluster / Group Replication и MySQL Router | 3 data nodes и backup, настройки failover, объём данных × репликация |
 | Redis | Redis Open Source 8 AGPLv3 + primary/replica/Sentinel | Cache/quotas, не source-of-truth и не замена RabbitMQ/MySQL |
 | Доступность приложения | VM web/ingest в разных failure domains | Deploy с health checks, capacity и rollback |
-| CI/CD | Forgejo/Jenkins + Ansible + Terraform/Terragrunt | Поддержка собственных CI runners/secrets и обновлений |
+| CI/CD | Forgejo/Jenkins + Ansible + OpenTofu/Terragrunt | Поддержка собственных CI runners/secrets и обновлений |
 | Секреты | OpenBao (после оценки HA) либо SOPS/age и ограниченные service identities | Нельзя сохранять master keys на тех же host’ах |
 | Мониторинг | Prometheus/Grafana/Loki/Alertmanager | Логи содержат чувствительные поля: redaction/retention |
 | Backup/PITR | MySQL binlogs + restic в отдельном failure domain, restore drill | Нет управляемой гарантии RTO; хранение и recovery на стороне компании |
@@ -80,11 +82,34 @@ primary + replica + Sentinel")]
 - Production: отдельные VLAN/сети и независимые VM; доступ только через VPN/identity и audit, без повседневного RDP.
 - Off-site backup: не на той же VM, не на общем datastore и по возможности не у одного провайдера.
 
-**Блокер OSS-only:** если Windows Service не переносится без дорогостоящего рефакторинга, строгое «без платных лицензий» условие не выполняется; архитектуру нельзя выдавать за готовую.
+**Блокер B:** Windows Service должен пройти Linux PoC. Строгий B не может оставлять сторонний LLM API — нужен self-hosted OSS inference, проверка OSS лицензий моделей/драйверов, OpenTofu вместо BUSL Terraform, собственная CI, VPN/IdP и security. Если этого нет, B не готов к pilot.
 
 ---
 
-## 2. Вариант B: Hybrid AWS (описание S3 target, НЕ S0–S2) — on-prem Dev/QA, AWS Staging/Prod
+## 1.1. Вариант A1 — платные сервисы при Self-hosted OSS runtime
+
+Это **отдельная платная альтернатива A**, а не часть B. MySQL Community, RabbitMQ quorum, Redis OSS, HAProxy, приложения остаются на **собственных/арендованных VM**, но TempCompany **покупает** нужную ей часть эксплуатационных сервисов: контрактную поддержку DBA, SRE on-call, безопасный внешний offsite-backup, управляемый мониторинг/DDoS/edge, внешний LLM API. Это ускоряет первый pilot при наличии договора и навыков поставщика; **операционная ответственность за MySQL/Rabbit/Redis и код TempCore остаётся у продукта**, а не исчезает из-за SLA.
+
+**S0:** никакого нового production, инцидент и безопасность на исходных VM. **S1:** Linux PoC, contracts/price+RTO/RPO agreements. **S2:** Linux VM staging с self-hosted OSS компонентами и платной поддержкой на репетиции. **S3:** OSS VM HA на независимых hosts + реально дежурящий vendor; проверяем failover и restore. **S4–S5:** рост на собственных VM и продление SLA/cost по данным.
+
+```mermaid
+flowchart LR
+  AG["Agents / users"] --> HA["OSS HAProxy / optional paid edge"]
+  HA --> APP["Linux VM ingest/web"]
+  APP --> Q[("RabbitMQ quorum + DLQ")]
+  Q --> CON["Bounded consumers"]
+  CON --> DB[("MySQL Community HA")]
+  APP --> REDIS[("Redis OSS HA")]
+  REDIS -.-> DB
+  DB --> AI["Async AI worker"]
+  AI --> LLM["External paid LLM API"]
+  SUPPORT["Paid DBA/on-call/offsite backup SLA"] -.-> DB
+  SUPPORT -.-> Q
+```
+
+**Цена:** VM/диски/трафик/электричество + договор с DBA/SRE/backup/SLA + внешние LLM tokens + security; **нет подтверждённой котировки**. От B отличается не рисунком software components, а платными операционными зависимостями и возможностью сохранить внешний LLM API. [Полная бизнес-модель/FinOps](13-paid-options-and-oss-economics.md).
+
+## 2. Вариант A2: платные managed-сервисы Hybrid AWS (S3 target) — on-prem Dev/QA, AWS Staging/Prod
 
 ### Почему такое разделение
 
@@ -219,24 +244,20 @@ flowchart LR
 
 ## 3. Сравнение по критериям тестового
 
-| Критерий | A — Self-hosted OSS | B — Hybrid AWS |
-| --- | --- | --- |
-| Первый выход за 6 мес | Рискован из-за Linux PoC + HA MySQL/Rabbit | Реалистичнее при условии доработки TempCore |
-| RPO/RTO | Требует собственной архитектуры и учений | RDS Multi-AZ/PITR снижает нагрузку, но **не** гарантирует zero-loss |
-| Стоимость ресурсов | VM/диски/трафик; оценка отдельно | AWS счёт за EC2/RDS/Redis, сеть, security и опциональные VPN/TGW |
-| Операционная нагрузка | Выше: DBA, quorum, failover, CI/monitoring | Ниже инфраструктурная, остаётся кодовая и incident response |
-| 100 000 пользователей | Только после нагрузки/масштабирования | Только после нагрузки/масштабирования; 2 EC2 не гарантируют 3 333 RPS |
-| Изоляция Dev/Stage/Prod | Свои сегменты, VM и права | Разные AWS accounts и IAM, отдельная network policy |
-| Зависимость от провайдера | Хостер, оборудование, OSS версии | AWS сервисы, биллинг и регион |
-| Redis | Redis OSS 8 AGPLv3 с Sentinel | ElastiCache Redis OSS Multi-AZ prod, Stage single-node |
-| Auth для VPN | OSS удалённый доступ (при SAML IdP только с отдельной проверкой) | AWS Client VPN + Entra ID SAML, отдельный IAM для prod |
-| Cloud CI/CD | Forgejo/Jenkins | GitHub Actions OIDC и GitHub Environments |
-| Совместимые DB migrations | N−1/N expand/contract | N−1/N expand/contract + cloud release gates |
-| Основной риск | Одно подразделение обслуживает все слои | Сеть/VPN и стоимость; Tenant isolation всё равно в коде |
+| Критерий | A1: paid Self-hosted OSS | A2: paid Hybrid AWS | B: strict OSS |
+| --- | --- | --- | --- |
+| Первые 6 месяцев | Реалистично лишь при подтверждённом контракте DBA/backup/on-call и .NET PoC | **Предпочтительно** managed DB/queue/cache, но нужен refactor TempCore и cost gate | Linux/OSS stack + собственное LLM inference: самое рискованное по срокам |
+| HA и DR | Self-managed MySQL/RabbitMQ/Redis с внешней paid expertise | RDS Multi-AZ/SQS/ElastiCache + собственные DB/AI tests | Self-managed HA, дежурство и восстановление без managed сервиса |
+| LLM | External paid API | External paid API | Self-hosted OSS serving+модель, стоимость/качество в PoC |
+| Контроль затрат | VM + SLA/backup/LLM + часы команды | AWS bill + WAF/security/LLM; provisional $3.93k S3 с резервом ДО части затрат | VM+staff+CPU/GPU, нет managed/license fees; TCO не обязательно ниже |
+| Security/observability | OSS stack с коммерческими доп. сервисами | IAM/CloudWatch/GuardDuty, WAF/Cloudflare | OSS WAF/IdP/CI/monitoring и полная self-operation |
+| Где слабее | Контракт support не заменяет архитектуру и самостоятельную ответственность | Зависимость от AWS и стоимость | Экспертиза, Windows PoC, OSS LLM/драйвер лицензии, ночное дежурство |
+
+**Заказчик просит два режима A/B, а не только две схемы:** две платные реализации A1/A2 приведены отдельно; B полностью OSS со своими услугами клиентам. [Полная матрица](13-paid-options-and-oss-economics.md).
 
 ## 4. Рекомендация
 
-Для первого hosted B2B выбрать **B — Hybrid AWS**: есть понятная дорога от известных Windows VM к GitHub Actions, ElastiCache, AWS RDS/SQS/ASG при ограниченной эксплуатационной команде. Но **развёртывание без исправления инцидента и проверки privacy запрещено**. Self-hosted сохранить как документированную альтернативу и резерв при несовместимых ограничениях стоимости, суверенности данных или поставщика.
+Для первого hosted B2B выбрать **B — Hybrid AWS**: есть понятная дорога от известных Windows VM к GitHub Actions, ElastiCache, AWS RDS/SQS/ASG при ограниченной эксплуатационной команде. Но **развёртывание без исправления инцидента и проверки privacy запрещено**. A1 paid Self-hosted сохранить как платную альтернативу, а B strict OSS — как документированный альтернативный режим и резерв при несовместимых ограничениях стоимости, суверенности данных или поставщика.
 
 **Вне таймбокса:** Kubernetes/EKS, service mesh, собственный LLM hosting, межрегиональный active-active, полный B2C billing и автоматическая массовая миграция 200 клиентов.
 
