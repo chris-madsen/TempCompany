@@ -232,7 +232,7 @@
 - **Негативный сценарий:** untrusted repo/environment, нарушенная IAM trust, неуспешная миграция. **Тогда:** prod deploy блокируется.
 - **Оракул:** тест OIDC deny/allow, artifact digest equality, deployment+rollback drill, CloudTrail evidence.
 
-### TC-026 — Redis в A и B без потери целостности
+### TC-026 — Redis в A1/A2/B без потери целостности
 
 - **Дано:** Redis cache/quotas (Self-host Redis OSS 8 AGPLv3; Hybrid AWS ElastiCache Redis OSS).
 - **Когда:** web читает tenant-scoped агрегат, и Redis primary теряется/кэш очищается.
@@ -295,6 +295,29 @@
 - **Оракул:** DO-01/DO-02/DO-03/DO-05/DO-07; stage-aware security, failure and load tests.
 
 **Владельцы:** клиентская команда, .NET backend, DevOps/platform, privacy/security reviewer и product owner. **Статус реализации:** NOT IMPLEMENTED / NOT TESTED. Открытые решения retention, lawful basis, SDK и telemetry platform требуют approval.
+
+## Дополнительные критерии выбора A1 / A2 / B, лицензий и модели OSS-доходов
+
+**Источник:** PDF работодателя задаёт **два режима** A (платные сервисы) и B (полностью OSS); A1/A2 и монетизация B — **архитектурное предложение**, не выданное заказчиком требование. Ни один критерий не выполнен в runtime.
+
+### TC-033 — Правильная классификация A1, A2, B и переходов S0–S5
+
+- **Дано:** исходные 4 VM и три проектных реализации A1/A2/B.
+- **Когда:** архитектор утверждает design/release/stage gate.
+- **Тогда:** A1 использует OSS runtime на своих VM и оплачиваемые DBA/backup/on-call/edge/внешний LLM; A2 использует AWS managed RDS/SQS/ElastiCache/EC2/GHA и внешний LLM; B использует строго self-managed OSS VM и OSS CI/OpenTofu/WAF/IdP/Redis и **локальный OSS LLM**. На S0 нет hosted, S1 нет production runtime, S2 staging, S3 small B2B pilot, S4/S5 B2C по capacity gates.
+- **Негативный тест:** документ или план называет A=OSS, B=AWS, размещает managed LLM или GitHub Actions SaaS в strict B, показывает production на S1 либо считает external paid SLA частью B. **Тогда:** design review FAIL до согласования.
+- **Доказательство:** stage architecture matrix, license inventory, ADR, инженерный PoC и approval.
+
+### TC-034 — Full-OSS feasibility и разделение OSS-монетизации от TCO
+
+- **Дано:** претензия «полностью Open Source» и бизнес-задача freemium/поддержки.
+- **Когда:** принимается B pilot или B2C-модель.
+- **Тогда:** проверены Linux/.NET portability, каждый обязательный runtime/CI/IaC/VPN/WAF/Redis лицензия и правомерность использования, а для AI — OSS model serving + лицензия **самой модели**/driver/runtime и measured GPU/CPU cost+quality. Если TempCore должен стать Open Source, есть письменное решение правообладателя и стратегия публикации. До этого B помечен BLOCKED.
+- **Тогда:** отдельно показаны *платные услуги, продаваемые клиенту* (support 8×5/24×7, внедрение, миграция, обучение, freemium) и *издержки B* (VM, люди/on-call, DB/queue/cache и local inference), расчётная gross margin. Revenue scenarios отмечены гипотезами, они не доказательство окупаемости.
+- **Негативный тест:** лицензия source-available/модель только open-weights принимается за OSS, внешний LLM API или managed DB остаётся в B, revenue поддержки вычитается из эксплуатационных расходов без фактических продаж. **Тогда:** критерий не пройден.
+- **Доказательство:** OSI-compatible license inventory, model serving PoC, workload benchmarks, unit-economics sheet, product owner approval.
+
+**Архитектурный reference:** [ARCH-OPTIONS-002](../../docs/architecture/13-paid-options-and-oss-economics.md), [ARCH-STAGES](../../docs/architecture/11-stage-aware-architecture.md), [FinOps](../../docs/finops/2026-12-cost-model.md), [план по стадиям](../../docs/roadmap/00-year-plan.md).
 
 ## Тестовый профиль и ограничения
 
