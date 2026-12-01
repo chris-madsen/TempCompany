@@ -12,11 +12,13 @@
 
 ## Deliverables
 
+- [ ] Общий для A1/A2/B переходный legacy gate: разработчик запускает Dev, QA выбирает и откатывает сборку QA, владелец Demo согласует окно. TeamCity разворачивает immutable artifact с конфигурацией стенда, smoke и rollback; Jira только аудит. Проверить negative RBAC и измерить lead time. [DELIVERY-LEGACY](../architecture/14-legacy-windows-delivery.md), TC-035.
+
 - [ ] Сравнить два варианта [Self-hosted / Hybrid AWS](../architecture/03-variants-selfhosted-hybrid.md) по фактической цене и операционной нагрузке; выбрать основную реализацию.
 - [ ] **Минимальная AWS landing zone без запуска workload:** management/billing, Security, Log Archive, Staging account (пустой/с bootstrap network). Production account можно создать к концу S1 без ресурсов. Guardrails SCP, Identity Center/MFA, org CloudTrail, GuardDuty baseline по оценке стоимости. Network/Tooling account не обязательны до появления отдельного business case.
 - [ ] Terraform modules + Terragrunt live environments и backend locking по аккаунтам, IAM short-lived deploy roles, branch protection, drift detection. [IaC](../architecture/04-aws-accounts-and-terraform.md).
 - [ ] **На S1 проектируем, но не оплачиваем VPN/TGW:** Entra ID SAML+MFA для будущего AWS Client VPN в **Staging account / VPC association**; TGW и отдельный Site-to-Site IPsec только при доказанной network requirement. Prod access через отдельный IAM Identity Center/SSM, VPN-маршрут в Prod отсутствует.
-- [ ] GitHub Actions OIDC/STS + protected Environments **в staging** для CI/IaC identity и репетиции immutable release; actual staging deploy — **S2** после создания stage EC2. Production deploy/approval/rollback — **S3**, когда production существует. TeamCity на текущих VM продолжает локальные сборки. N−1/N migration planning + negative tests.
+- [ ] GitHub Actions OIDC/STS + protected Environments **в staging** для CI/IaC identity и репетиции immutable release; actual staging deploy — **S2** после создания stage EC2. Production deploy/approval/rollback — **S3**, когда production существует. TeamCity на текущих VM выполняет self-service deploy/rollback Dev/QA/Demo по ролям (не только сборки). N−1/N migration planning + negative tests.
 - [ ] CI PR security gates: secret scanning, SAST C#/.NET, SCA NuGet/transitive, IaC policy, SBOM. [SEC-001](../architecture/06-security-devsecops.md).
 - [ ] На текущих VM — MySQL/.NET telemetry и алертинг, проверенный pager; в AWS S1 — CloudTrail/базовый security monitoring. **SQS/ALB/Redis latency dashboards только в S2**, когда появятся сервисы. [OBS-001](../architecture/05-observability-autoscaling.md).
 
@@ -28,6 +30,6 @@
 
 ## Gate
 
-**Владелец:** DevOps/platform owner + .NET release owner + sysadmins, security/privacy reviewer назначается. **Успех:** OIDC STS assume role в пустом Staging account проверен, Terraform state/CI policy и организационный аудит работают, локальный сборочный pipeline не сломан, planned prod VPN-route отсутствует. Реальный deployment приложения и rollback — S2/S3. **Риск:** неполный Security Hub/GuardDuty и стоимость governance. **Статус:** NOT RUN.
+**Владелец:** DevOps/platform owner + .NET release owner + sysadmins, security/privacy reviewer назначается. **Успех:** OIDC STS assume role в пустом Staging account проверен, Terraform state/CI policy и организационный аудит работают, локальный TeamCity позволяет QA самостоятельно установить и откатить сборку без RDP/сисадмина; Dev и Demo имеют отдельные права, smoke и аудит. Измерен lead time против 1–2 дней. Planned prod VPN-route отсутствует. Реальный **AWS** deployment и rollback — S2/S3. **Риск:** неполный Security Hub/GuardDuty и стоимость governance. **Статус:** NOT RUN.
 
 **Новые acceptance gates:** дизайн Entra SAML/VPN подготовлен (реальный SAML login тест только после создания Client VPN в S2), OIDC deployment role repo/environment scope, SAST/IaC checks, начальный Golden Signals по существующим VM. См. [VPN](../architecture/08-identity-and-vpn.md), [GitHub Actions+SQL](../architecture/09-github-actions-and-db-migrations.md).
