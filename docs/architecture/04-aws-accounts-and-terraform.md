@@ -179,6 +179,21 @@ remote_state {
 
 Те же принципы modules + Terragrunt, но Terraform providers IaaS хостера/libvirt/VMware (в зависимости от фактической виртуализации), сеть/файрвол и VM. На новых VM устанавливать **Ansible**: HAProxy, RabbitMQ quorum, MySQL Group Replication, Prometheus/Grafana/Loki и OpenBao/SOPS. Не объявлять весь стек «OSS-only», пока не проверены лицензии гипервизора, Windows TempCore, CI/Jira и реального хостинга. Terraform не заменяет Ansible для настройки гостевых ОС.
 
+## 4.1. Дополнения к Terraform/Terragrunt для AWS Well-Architected
+
+**Обязательные Terraform module boundaries:**
+- edge-waf-or-cloudflare: выбор одного primary edge, правила маршрутов ingress/web/admin, origin access restriction, WAF logs и testable rollback;
+- org-guardrails: SCP, IAM Identity Center permission sets/role bindings, CloudTrail organization trail, GuardDuty delegated admin + Security Hub baseline, Config/Inspector по бюджету;
+- telemetry-scale: CloudWatch metrics/dashboards/alarms, SNS/EventBridge to on-call, ingest/web ASG policy по workload, consumer ASG policy по backlog/worker **с DB limiter**;
+- incident-automation: runbook references, alarm drill, безопасный SSM access, backup/PITR drill evidence;
+- finops: budgets/anomaly detection, environment cost allocation tags, edge/security line items, max ASG capacity constraints.
+
+**Не выполнять по желанию preview-plan:** инфраструктурные изменения в prod только через явные approvals и policy-as-code; Security/Network modules — отдельные роли и state. Cloudflare Terraform provider (если выбран) должен использовать ограниченный API token из хранилища секретов, не хранить токен в Terraform state/CI logs. AWS-native WAF тоже имеет собственную стоимость Web ACL/requests/rules; выбрать маршрут по [SEC-001](06-security-devsecops.md).
+
+**Скалирование и Quotas:** для EC2 Auto Scaling заявить min=2 (две AZ) и max после расчёта capacity/budget. Масштабировать userspace по RPS/target, consumers по SQS backlog per worker и guardrail RDS connections. Учитывать boot/warmup Windows EC2, лимиты ALB/SQS/EC2, RDS DB max_connections; метрики и пороги — [OBS-001](05-observability-autoscaling.md).
+
+**Операционная проверка:** IaC plan lint/security, временные STS роли, отдельные непрерывные журналы аудита, Azure/Windows? Это сценарий **Windows EC2 в AWS**, не Azure; право администратора не вытекает из доступа к VPN. Создание этих модулей пока **NOT IMPLEMENTED**.
+
 ## 5. Практика, на которую опираюсь (из CV)
 
 **Опыт IaC подтверждён:** я проектировал multi-account AWS-платформу на повторно используемых **AWS CDK (Node.js)** компонентах с федерацией Microsoft Entra ID SSO и TeamCity; координировал IaC-группу из пяти инженеров, сокращал время создания сред с недель до часов. В других проектах использовал **Terraform, Terraform CDK, Ansible, Helm, GitLab CI/Jenkins** и снижал AWS-инфраструктурные расходы до **40–50%**.
