@@ -64,7 +64,7 @@
 - **Чтение:** DAU × число открытий кабинета/сессии × число запросов/API-call; этих параметров нет, поэтому web RPS не оценён. Для начала измерить p95/p99 GET/POST отдельно.
 - **Вечерние отчёты:** reports/day × LLM requests/report × input/output tokens × тариф и коэффициент retries; не складывать с событиями/сек. Лимиты внешнего LLM, cost/tenant, кэширование и распределение по часовым поясам.
 - **Выручка/freemium:** conversion, retention, SLA, максимальные запросы от бесплатного пользователя — решение product owner. Без этого 100 000 пользователей не гарантируют окупаемость.
-- **B2C launch:** нагрузка/хранилище/доступность считаются заново в месяцы 7–12; «≈$3,6 тыс./мес» из FinOps — **только pilot**, не доказанная стоимость B2C.
+- **B2C launch:** нагрузка/хранилище/доступность считаются заново в месяцы 7–12; «≈$4,1 тыс./мес» из FinOps — **только pilot**, не доказанная стоимость B2C.
 
 ## 5. Как выбрать размеры и количество инстансов
 
@@ -106,3 +106,6 @@ ALB targets/LCU, EC2 network bandwidth и warmup, SQS message size и throughput
 Никаких утверждений «выдерживает», «соответствует WA», «отвечает SLA» до **нагрузочных тестов, инцидентных учений, контроля стоимости, privacy-аудита, security gates и owner approval**. Все предложенные пороги выделять как предположения.
 
 **Источники:** [AWS EC2 Auto Scaling по пользовательским метрикам](https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-scaling-target-tracking.html), [AWS SQS backlog per instance](https://docs.aws.amazon.com/autoscaling/ec2/userguide/as-using-sqs-queue.html).
+
+
+**Дополнительная оценка capacity:** Redis read hit/miss и fallback SQL request amplification, p95 Redis latency, consumer/backlog; Client VPN user connections, GitHub Actions deploy capacity, миграционные SQL locks. Данные не позволяют выбрать тип Redis/EC2 без нагрузочного теста.
