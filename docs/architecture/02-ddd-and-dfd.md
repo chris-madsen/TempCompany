@@ -99,7 +99,7 @@ sequenceDiagram
         C-->>Q: Delete/ACK message
       else DB unavailable
         M--xC: Timeout / error
-        C->>C: Backoff; no delete
+        C->>C: Backoff and retain message
         Q->>C: Retry later
       end
     else Queue refused or unreachable
