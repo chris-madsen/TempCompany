@@ -22,7 +22,7 @@
 
 ### Диаграмма аккаунтов и доверия
 
-~~~mermaid
+```mermaid
 flowchart TB
   MG["Management / Billing\nOrganizations, SCP, Identity Center"]
   subgraph SOU["Security OU"]
@@ -49,7 +49,7 @@ flowchart TB
   PR -.->|"Org-wide audit events"| LOG
   N -.->|"Audit"| LOG
   SEC -.->|"Findings / compliance"| PR
-~~~
+```
 
 ### VPN/Transit Gateway: важный маршрутный нюанс
 
@@ -65,7 +65,7 @@ flowchart TB
 
 Рекомендация: **Terraform для ресурсных модулей, Terragrunt для состава окружений**, не копировать стеки VPC/RDS между stage/prod. Наша единица изменений — узкий root module и отдельный state. Один гигантский Terraform state для всей AWS Organization опасен по blast radius.
 
-~~~text
+```text
 infra/
 ├── modules/
 │   ├── aws/
@@ -101,7 +101,7 @@ infra/
 └── bootstrap/
     ├── organizations-and-accounts/     # ручной контроль до workload provision
     └── state-buckets-and-deploy-roles/ # отдельный bootstrap, без циклического backend
-~~~
+```
 
 **Примечание:** это планируемые пути модулей, а не утверждение, что исходный код Terraform уже реализован. В GitHub сейчас публикуется именно дизайн. Terraform modules на организационном уровне требуют отдельного review политик.
 
@@ -124,7 +124,7 @@ infra/
 
 **Staging database stack** (схематический HCL):
 
-~~~hcl
+```hcl
 include "root" {
   path = find_in_parent_folders("root.hcl")
 }
@@ -145,13 +145,13 @@ inputs = {
   multi_az          = false  # stage cost optimization, not production
   backup_days       = 7
 }
-~~~
+```
 
 **Production** наследует структуру, но использует **свой** state, аккаунт, subnet IDs, IAM, secrets, RDS Multi-AZ и две AZ; смена prod переменных не должна менять staging. Для каждой root/module определить точную и ограниченную область изменений. Dependency chain: account/bootstrap → VPC/IAM → queue+DB+ALB → ASG/worker → alarms/backup → release.
 
 **Remote state:** S3 bucket в соответствующем целевом account, SSE/KMS, versioning, минимальные IAM permissions и state locking (современный Terraform S3 backend поддерживает native lock через **use_lockfile = true**). **Не использовать один state** для разных environments; по возможности отдельный key на каждый stack. В bootstrap сначала создаём bucket/KMS/deploy roles, затем переводим workload states на remote. Никогда не хранить state с секретами в Git.
 
-~~~hcl
+```hcl
 remote_state {
   backend = "s3"
   config = {
@@ -162,7 +162,7 @@ remote_state {
     use_lockfile = true
   }
 }
-~~~
+```
 
 Для динамического ключа в настоящем root.hcl использовать Terragrunt path_relative_to_include() и account-aware bucket, а не копировать статический пример по 20 каталогам. Lockfile требует актуальной версии Terraform/backend и корректных S3 прав. См. [HashiCorp S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3).
 
