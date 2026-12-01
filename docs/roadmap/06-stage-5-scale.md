@@ -6,6 +6,10 @@
 
 S5 — **capacity-driven branch**, а не автоматическое включение десятков EC2: после измерения активной concurrent аудитории масштабируем S3/S4 app, MySQL и Redis. Если один SQL/tenant failure domain становится проблемой, отдельный ADR решает, нужно ли делить на tenant cells с раздельными DB/очередями. Network/TGW/Tooling/DR аккаунты — только после обоснования и cost approval. [ARCH-STAGES §6](../architecture/11-stage-aware-architecture.md).
 
+## Развилки A1 / A2 / B на этой стадии
+
+**Путь A1/A2/B:** **A1** scale VM + контрактной DBA/on-call поддержки, **A2** scale AWS EC2/RDS/SQS/ElastiCache по реальной нагрузке и цене, **B** scale собственных OSS DB/queue/cache **и локального AI inference** с OpenTofu/OSS CI. Cell/sharding/DR только после измеренного bottleneck и отдельного ADR. Валовая выручка поддержки B сравнивается с реальным TCO (VM+staff+CPU/GPU), а не с $0. [Матрица](../architecture/13-paid-options-and-oss-economics.md).
+
 ## Deliverables
 
 - [ ] Растить production только по cohort-based rollout, failure-domain N-1 и measured ingress/consumer capacity, а не по календарю.
