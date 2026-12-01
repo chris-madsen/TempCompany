@@ -154,3 +154,6 @@ AI jobs формируют отчёты вне критического пути
 ## Приложение — проект Client / GenAI Observability
 
 В [OBS-CLIENT-001](../../docs/architecture/12-client-and-ai-observability.md) добавлены независимый поток клиентской технической диагностики (не business Activity Ledger), W3C/OTel tracing до SQS→SQL, серверные GenAI tokens/model/cost/errors и новые проверки TC-029—TC-032. На S0/S1 нет облачного endpoint; S2 synthetic Staging; S3 B2B pilot-only; S4 cohort evaluation; S5 sampling/cost scaling. **Fail-open diagnostics**, privacy redaction и отсутствие raw prompts в трейсах обязательны для согласования.
+
+
+**Уточнение ревью TC-035/036:** S0 RCA с неопределённостью, не блокировать S1 из-за утраченных клиентских логов; обязательный S1 self-service TeamCity Dev/QA/Demo deploy и rollback на текущих Windows VM, scoped RBAC, smoke, lead time. S2 fault gate — ACK IDs, drain, alert, затем S3. A2 Staging ALB и DB subnet group в двух AZ, app/RDS single-instance. [Legacy pipeline](../../docs/architecture/14-legacy-windows-delivery.md).
