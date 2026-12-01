@@ -21,7 +21,7 @@
 | Исходный код и контракты TempCore | Руководитель .NET-разработки и продуктовые команды | Merge только через review и CI; разработчики отвечают за корректность обработки и миграций данных. |
 | Инфраструктура и CI/CD | DevOps / platform owner | Изменение инфраструктуры через IaC + review, релизы через pipeline; без постоянного ручного RDP. |
 | MySQL: схема и запросы | Backend lead вместе с platform owner | Схема меняется через согласованный migration pipeline; production DB-права ограничены. |
-| MySQL: availability, backups, restore | Platform owner; в варианте B совместно с sysadmins | Контроль резервных копий, тесты восстановления, runbook, эскалация. |
+| MySQL: availability, backups, restore | Platform owner; в варианте A (Self-hosted OSS) совместно с sysadmins | Контроль резервных копий, тесты восстановления, runbook, эскалация. |
 | ОС, VM, сеть | Два системных администратора | Патчи, хостовые и сетевые инциденты; не единственные владельцы приложения. |
 | Production release | Release owner по утверждённому календарю | Одобряет запуск; pipeline выполняет, журналирует и даёт отменить/остановить выпуск. |
 | AI-отчёты и бюджет LLM | Product owner вместе с командой | Утверждают ограничения по квотам, latency и стоимости. |
@@ -57,6 +57,18 @@
 
 Тестовые сценарии и негативные проверки: [SDD spec](../../specs/001-hosted-foundation/spec.md). Годовые стадии не изменяют первоначальный срок ~6 месяцев для B2B: новые функции B2C и масштабирование к 100k ставятся после пилота и только при подтверждённых нагрузочных тестах.
 
+### Дополнительные критерии: авторизация, деплой, Redis, совместимость и Golden Signals
+
+| ID | Проверяемая потребность | Источник |
+| --- | --- | --- |
+| TC-024 | Entra ID SAML / AWS Client VPN для инженерного staging, отдельный Site-to-Site IPsec и отсутствие prod route | [VPN/SSO](../architecture/08-identity-and-vpn.md) |
+| TC-025 | Staging/prod AWS релизы только GitHub Actions OIDC, GitHub Environment approvals, same artifact digest | [CI/CD](../architecture/09-github-actions-and-db-migrations.md) |
+| TC-026 | Redis OSS/ElastiCache обязателен, отказ не вызывает stampede в MySQL или потерю durable events | [Redis](../architecture/10-redis-role-and-failure.md) |
+| TC-027 | DB schema совместима с N−1/N: EXPAND/MIGRATE/SWITCH/CONTRACT и отдельные destructive-gates | [Migrations](../architecture/09-github-actions-and-db-migrations.md) |
+| TC-028 | Полная матрица Golden Signals по ingestion/web/queue/Redis/AI/VPN плюс SLO burn alerts | [Observability](../architecture/05-observability-autoscaling.md) |
+
+**Маркировка вариантов по просьбе кандидата:** A=Self-hosted OSS; B=Hybrid AWS. В оригинальном тестовом PDF A=managed, B=OSS; при сдаче маркировку нужно вернуть.
+
 ## 5. Порядок устранения рисков
 
 1. **Немедленно:** прекратить использование необезличенных клиентских дампов в Dev/QA, ротировать секреты, создать независимые бэкапы и проверить restore; поставить базовые метрики БД/.NET; выяснить фактическую причину исчерпания соединений.
@@ -74,6 +86,6 @@
 
 ## 7. Риски и исключения
 
-Бюджет «несколько тысяч долларов» ещё не подтверждён сметой. Вариант B не содержит платных лицензий или managed-сервисов, но несёт значительную внутреннюю стоимость сопровождения. Linux-совместимость TempCore не доказана. Полноценная disaster-recovery архитектура регионами и отдельный штат DBA/on-call исключены из первого этапа, если бизнес не изменит требования.
+Бюджет «несколько тысяч долларов» ещё не подтверждён сметой. Вариант A (Self-hosted OSS) не содержит платных лицензий или managed-сервисов, но несёт значительную внутреннюю стоимость сопровождения. Linux-совместимость TempCore не доказана. Полноценная disaster-recovery архитектура регионами и отдельный штат DBA/on-call исключены из первого этапа, если бизнес не изменит требования.
 
 **Решение владельца:** НЕ ПОЛУЧЕНО. До утверждения это набор предлагаемых требований, а не SLA клиента.
