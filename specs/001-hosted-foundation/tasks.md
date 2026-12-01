@@ -42,7 +42,7 @@
 
 ## Задачи по уточнениям — identity, CI, Redis, schema, Golden Signals
 
-- [ ] **T-06.1.** Вариант B: AWS Client VPN в Network account + Microsoft Entra ID SAML, группы и MFA, TGW staging-only, отрицательные тесты prod reachability; Site-to-Site отдельно с IPsec, без SAML. **TC-024**. Доказательство: SSO events и deny/allow networking tests.
+- [ ] **T-06.1.** S2: AWS Client VPN **в Staging account** + Microsoft Entra ID SAML, группы и MFA, target subnet association **без TGW**; negative prod reachability. Network account/TGW и Site-to-Site IPsec только если подтверждён private multi-VPC/office VM routing (S4/S5). **TC-024**. Доказательство: SSO events и deny/allow networking tests.
 - [ ] **T-06.2.** Настроить AWS cloud CI/CD на GitHub Actions, GitHub Environments+reviewers, OIDC narrow trust, build once/promote digest, AWS SSM/AMI rollout. **TC-010, TC-025**. Доказательство: STS deny/allow, smoke и кодовый rollback.
 - [ ] **T-06.3.** Redis в обоих вариантах: A Redis OSS 8 primary/replica/Sentinel; B ElastiCache Redis OSS prod Multi-AZ + separate stage. Redis не source-of-truth. **TC-026**. Доказательство: failover, cache stampede и bounded MySQL fallback.
 - [ ] **T-06.4.** Внедрить N−1/N compatible DB migrations: expand, dual-read/write & idempotent backfill, switch/feature flag, contract позже с approval; Redis key versioning. **TC-027**. Доказательство: 2×2 compatibility matrix, SQL lock/lag traces и rollback binary without schema rollback.
@@ -69,7 +69,7 @@ flowchart LR
 - [ ] **T-05.2** Запустить только после бенчмарка EC2 autoscaling на валидированной HTTP target метрике и consumers на SQS backlog per worker с защитой DB max_connections и N-1. **TC-019**. Доказательство: scale/load + saturation drills.
 - [ ] **T-05.3** Выбрать Cloudflare WAF или AWS WAF, ограничить origin bypass, проверить no CAPTCHA для агента и отрицательные tenant access tests. **TC-020**. Доказательство: origin-bypass и false-positive/429 test.
 - [ ] **T-05.4** Настроить блокирующие CI checks SAST, SCA, DAST staging, SBOM, secret scan и Terraform security policy, а также процесс исключений с expiry. **TC-021**. Доказательство: тестовые небезопасные изменения не проходят.
-- [ ] **T-05.5** Настроить AWS Organizations log archive, Network/VPN→Stage route, GuardDuty/Security Hub aggregated findings, negative IAM/route tests. **TC-022**. Доказательство: CloudTrail receipt, access denied, finding event.
+- [ ] **T-05.5** Настроить AWS Organizations log archive, Staging Client VPN VPC-only route (S2), GuardDuty/Security Hub findings, negative IAM/route tests. Network account/TGW — только после архитектурного обоснования. **TC-022**. Доказательство: CloudTrail receipt, access denied, finding event.
 - [ ] **T-05.6** На gate B2B/B2C провести реальные Well-Architected review, FinOps forecast, SLO/DR evidence и formal owner approval. **TC-023**. Доказательство: подписанный gate report с лимитами и рисками.
 
 **План по месяцам и owners:** [12-месячный roadmap](../../docs/roadmap/00-year-plan.md). Все задачи **NOT STARTED**, проверок **NOT RUN**.
