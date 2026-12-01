@@ -6,6 +6,10 @@
 
 Расширяем **уже работающую S3 Prod инфраструктуру**, а не создаём безусловно новые AWS accounts, TGW, Kubernetes или второй регион: freemium identities, per-user/per-tenant quotas, rate/fairness, AI cost isolation. Возможно, потребуется отдельная retry-safe AI jobs queue. Новая география/архитектурная cell — **только при конкретном доказанном bottleneck**. [ARCH-STAGES §6](../architecture/11-stage-aware-architecture.md).
 
+## Развилки A1 / A2 / B на этой стадии
+
+**Путь A1/A2/B:** для всех — B2C beta cohorts/tenant quotas/consent и реальные cost per active user/report. **A1/A2** сохраняют внешний LLM API с token budgets; **B** использует self-hosted OSS model serving и лимитированный CPU/GPU inference. **Монетизация B:** отдельно измерять paid support, миграцию/интеграции и freemium без нарушения OSS-лицензий; это доход от услуг, не способ «бесплатно» обслуживать пользователей. [Модель](../architecture/13-paid-options-and-oss-economics.md).
+
 ## Deliverables
 
 - [ ] Утвердить продуктовые тарифы/квоты, доступ и модель отдельных пользователей/команд, право на удаление/экспорт данных и retention.
