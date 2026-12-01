@@ -75,7 +75,7 @@ flowchart LR
 
 **P0:** Cost Allocation Tags, budget + forecast/anomalies, ограничение max-ASG, LLM cost/tenant, payload/retention, стабильное baseline On-Demand; Spot только на доп. idempotent jobs. До запуска уточнить AWS quote для Windows EC2, RDS, EBS, NAT, TGW, WAF/Cloudflare, security detections, LLM и backoffice.
 
-**Pilot estimate:** условные ~$2 891/мес +25% резерв ≈$3 614 в предыдущей модели, **не полная цена B2C**. Security, WAF и LLM требуют добавочного сценария в FinOps. Если больше бюджета, менять scope/retention/scale, не незаметно снижать требования security.
+**Pilot estimate:** предыдущие $2 891/$3 614 не включали Redis и Client VPN; новая S3 модель ≈$3 145/мес и ≈$3 932 с резервом 25% **без необязательных TGW/Site-to-Site**, до WAF/GuardDuty/LLM и quote. **Не полная цена B2C**. Security, WAF и LLM требуют добавочного сценария в FinOps. Если больше бюджета, менять scope/retention/scale, не незаметно снижать требования security.
 
 ## 8. Sustainability
 
@@ -101,4 +101,4 @@ flowchart LR
 **Официальные источники:** [шесть pillars](https://docs.aws.amazon.com/wellarchitected/latest/userguide/waf.html); [AWS Well-Architected Tool](https://docs.aws.amazon.com/wellarchitected/latest/userguide/tool.html); [AWS Security Reference Architecture](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture/security-tooling.html).
 
 
-**Дополненная оценка Well-Architected (2026-12-01):** Redis ElastiCache OSS в production должен иметь Multi-AZ failover, staging может быть Single-AZ с согласованным риском; при отказе кэша bounded MySQL fallback предотвращает повторный connection saturation. Golden Signals по клиентским путям + error budget burn alerts обязательны. Site-to-Site IPsec и Client VPN SAML Entra — разные механизмы. Бюджет пилота пересчитан в [FinOps](../finops/2026-12-cost-model.md), условный резервированный прогноз ≈$4 099/мес, выше предыдущего конверта.
+**Дополненная оценка Well-Architected (2026-12-01):** Redis ElastiCache OSS в production должен иметь Multi-AZ failover, staging может быть Single-AZ с согласованным риском; при отказе кэша bounded MySQL fallback предотвращает повторный connection saturation. Golden Signals по клиентским путям + error budget burn alerts обязательны. Site-to-Site IPsec и Client VPN SAML Entra — разные механизмы. Бюджет пилота пересчитан в [FinOps](../finops/2026-12-cost-model.md), исторический all-options прогноз ≈$4 099/мес; новый staged default S3 ≈$3 932/мес с 25% резервом до WAF/LLM/security и без необязательных TGW/Site-to-Site. Бюджет **НЕ утверждён**.
