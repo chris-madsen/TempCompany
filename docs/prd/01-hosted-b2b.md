@@ -66,3 +66,10 @@ TempCompany продаёт около 200 коробочных B2B-инстал�
 
 
 **Уточнённые эксплуатационные зависимости:** GitHub Actions + OIDC для облачного CI/CD, Microsoft Entra ID SAML для AWS Client VPN (инженерный доступ только в staging; Site-to-Site IPsec не использует SAML), Redis OSS/ElastiCache. Проверяемая observability-модель по четырём Golden Signals и error-budget gates. Подробные технические решения: [VPN](../architecture/08-identity-and-vpn.md), [CI/CD и SQL](../architecture/09-github-actions-and-db-migrations.md), [Redis](../architecture/10-redis-role-and-failure.md), [Golden Signals](../architecture/05-observability-autoscaling.md).
+
+
+## 8. Диагностика desktop-агента как вспомогательная функциональность (предложение)
+
+**Не факт исходного тестового:** продуктовая команда должна отдельно согласовать минимальный диагностический контракт агента. Он помогает отличить «агент ничего не прислал» от «ingestion не принял» и «consumer не записал», но **не** расширяет наблюдение за действиями пользователя. Для S3 B2B pilot достаточно технических ошибок sync, возраста локальной очереди, версии и времени последней успешной отправки; raw URL/окна/скриншоты в telemetry запрещены по умолчанию. Функция Activity Tracking продолжает работать при отказе диагностического канала.
+
+**Связанные acceptance:** [TC-029, TC-030, TC-032](../../specs/001-hosted-foundation/spec.md). **Дизайн:** [клиентская observability и стадии S0–S5](../architecture/12-client-and-ai-observability.md). **Решение владельца/privacy:** НЕ ПОЛУЧЕНО.
