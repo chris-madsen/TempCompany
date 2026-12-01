@@ -199,7 +199,7 @@ flowchart LR
 | Redis | **Amazon ElastiCache Redis OSS**, 2 AZ в prod; отдельный single-node cache staging | Платные cache ноды, ограниченный SQL fallback при failover |
 | Cloud CI/CD | **GitHub Actions** + OIDC/STS + GitHub Environment reviewers, один immutable artifact, SSM/AMI rollout | Ошибочная IAM trust policy/непрошедшие release gates |
 | DB миграции | **Expand → Migrate → Switch → Contract**, N−1/N версия приложения совместима с расширенной MySQL schema | Разрушающий CONTRACT только отдельным подтверждённым релизом |
-| Engineer VPN | **AWS Client VPN + Microsoft Entra ID SAML/MFA** к staging через Network account; отдельный Site-to-Site IPsec только при необходимости | SAML не применяется к Site-to-Site; production только IAM/SSM |
+| Engineer VPN | **AWS Client VPN + Microsoft Entra ID SAML/MFA** к staging **непосредственно в Staging account/VPC (S2)**; Network/TGW и Site-to-Site IPsec только при необходимости | SAML не применяется к Site-to-Site; production только IAM/SSM |
 | Observability | CloudWatch + OTel, traces, логи, алерты **Golden Signals, SLO burn rates** | Стоимость метрик/логов; correctness в коде на команде |
 | Security/Logs | Отдельные Security/Log Archive accounts, CloudTrail/GuardDuty, IAM Identity Center | Настройка boundaries, tenant isolation и privacy |
 | AI | Асинхронные job queues, токен-бюджеты, ретраи; Spot только для safe-to-retry worker | LLM стоимость и внешняя зависимость |
@@ -218,14 +218,14 @@ flowchart TD
   RDS --> AI["Async AI jobs / optional Spot"]
   AI --> LLM["External LLM API"]
   DEV["On-prem Dev/QA/Demo"] -.-> STG["Staging AWS account + separate RDS/Redis"]
-  ENG["Engineer"] -->|"Entra SAML/MFA"| VPN["Network account: Client VPN"]
-  VPN -->|"Staging only via TGW"| STG
+  ENG["Engineer"] -->|"Entra SAML/MFA"| VPN["S2: Staging account Client VPN"]
+  VPN -->|"direct VPC association; no TGW by default"| STG
   GA["GitHub Actions OIDC + approval"] --> STG
   GA -->|"STS prod role; same artifact digest"| ALB
   AUD["Security / Log Archive accounts"] -.-> ALB
 ```
 
-**FinOps:** после включения Redis и Client VPN ориентир модели — **$3 278,85/месяц до резерва; $4 098,56 с резервом 25%**. Это расчёт по *иллюстративным*, не проверенным AWS Pricing Calculator ставкам; объём B2C 100k отдельно не рассчитан. Нужна проверка AWS Pricing Calculator, фактического retention, VPN hours, Windows/RDS, security/edge и LLM, при превышении бюджета — пересмотр пилота/сервисных обязательств, а не скрытое отключение HA. [Подробная FinOps-модель](../finops/2026-12-cost-model.md).
+**FinOps:** прежний all-options расчёт с Redis, Client VPN и необязательными TGW/Site-to-Site — **$3 278,85/мес до резерва, $4 098,56 с резервом 25%**. **S3 default без TGW/Site-to-Site** по тем же условным ставкам — **$3 145,45/мес до резерва и $3 931,81 с резервом** (при включённом staging Client VPN). Для S0/S1/S2 и B2C действуют отдельные стадии и сметы в FinOps §0; WAF/LLM/security и реальные цены всё ещё требуют пересчёта. Это расчёт по *иллюстративным*, не проверенным AWS Pricing Calculator ставкам; объём B2C 100k отдельно не рассчитан. Нужна проверка AWS Pricing Calculator, фактического retention, VPN hours, Windows/RDS, security/edge и LLM, при превышении бюджета — пересмотр пилота/сервисных обязательств, а не скрытое отключение HA. [Подробная FinOps-модель](../finops/2026-12-cost-model.md).
 
 **Остаточные риски:** сложность изменений TempCore, DB hotspots, tenant isolation, cache stampede и зависимость от Redis, рост LLM расходов и событийного хранилища, delivery semantics SQS, единственный AWS region, бюджет на поддержку. GitHub Actions и Entra Client VPN улучшают управляемость, но не делают систему автоматически отказоустойчивой.
 
