@@ -6,7 +6,7 @@
 
 1. **Данные:** прекратить перенос реальных клиентских дампов на Demo/Dev/QA; согласовать удаление и анонимизацию, проверить бэкапы и сохранённые архивы. В тестах использовать синтетические данные или документированное доказуемое обезличивание, а не «имена заменили, URL оставили».
 2. **Секреты:** отозвать/ротировать пароли MySQL и ключи LLM из незашифрованных appsettings.json, репозиториев и build artifacts. Сервисным процессам IAM instance role/SSM Parameter Store/Secrets Manager в hybrid; в self-hosted — OpenBao/SOPS и минимальные ACL; никаких долгоживущих секретов в git/CI logs.
-3. **Доступ:** IAM Identity Center + MFA, no root daily use, short-lived STS role для CI, разделить prod/stage, break-glass с журналированием и временем действия; офисная VPN не является prod админским доступом.
+3. **Доступ:** IAM Identity Center + MFA, no root daily use, **GitHub Actions OIDC** c environment-scoped STS role для AWS cloud CI, разделить prod/stage, break-glass с журналированием и временем действия; **Microsoft Entra ID SAML / AWS Client VPN** даёт индивидуальный доступ только к staging, **Site-to-Site IPsec НЕ использует SAML**; ни один VPN не является prod админским доступом.
 4. **Персональные данные:** URL, заголовки окон, тайминги могут раскрывать здоровье/финансы/тайны; нужен data inventory, правовое основание/договор, retention/deletion, tenant export/delete и DPIA/DPA при необходимости. Ни GDPR-совместимость, ни права на передачу данных внешнему LLM из задания не следуют.
 
 ## 2. AWS accounts, guardrails и security detections
@@ -85,7 +85,7 @@ flowchart LR
 | Подмена tenant/user ID | Утечка данных другой компании | Server derived tenant, RBAC/ABAC, negative cross-tenant e2e; P0 |
 | Прямое обращение к ALB в обход Cloudflare | Обход WAF/rate limits | SG source restrictions + mTLS tested, origin bypass test; P0 |
 | Повтор/poison batch, исчерпание очереди | Дубли/деградация всех клиентов | Idempotency, DLQ, quotas, load test; P0 |
-| Компрометация TeamCity/IAM | Полный доступ к prod через CI | STS short-lived, narrow deploy role, approval, CloudTrail; P0 |
+| Компрометация GitHub Actions OIDC/IAM | Полный доступ к prod через CI | OIDC short-lived, narrow deploy role/trust (repo/environment), GitHub Environment approval, CloudTrail; P0 |
 | Утечка LLM API key и данных активности | Деньги + персональные данные | Secrets Manager/OpenBao, outbound minimization, budgets; P0 |
 | Backup/CloudTrail deletion | Потеря recovery и доказательств | Cross-account log/archive, IAM deny, retention & restore; P0 |
 | DDoS и bot-driven auth attack | Недоступность и компрометация | WAF, rate limits, alert, measured false positives; P0 |
@@ -101,3 +101,11 @@ flowchart LR
 - **М7–12:** B2C abuse protection, API quotas, supply-chain provenance, quarterly risk review, stronger disaster recovery only при обоснованном RPO.
 
 **Официальные источники:** [Cloudflare origin hardening](https://developers.cloudflare.com/fundamentals/security/protect-your-origin-server/), [Cloudflare WAF](https://developers.cloudflare.com/waf/), [AWS SRA](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture/security-tooling.html), [OWASP DevSecOps](https://owasp.org/projects/devsecops-guideline).
+
+
+### Дополнения к контролям — VPN, Redis, DB migrations
+
+- **VPN:** Entra enterprise app + MFA/group claims → AWS Client VPN и только staging authorization rules; отдельное согласование IPsec между сетями. Негативные проверки prod CIDR и утечки маршрутов. [Спецификация](08-identity-and-vpn.md).
+- **CI:** Cloud deploy только GitHub Actions OIDC с узкой STS доверительной политикой, environment approvals, SCA/SAST/secret/terraform checks; TeamCity не имеет production IAM роли. [Pipeline](09-github-actions-and-db-migrations.md).
+- **Redis:** TLS/ACL, private subnets, tenant-scoped keys, TTL, cache-only, ограниченная fallback к БД, запрет PII в кэше. [Cache](10-redis-role-and-failure.md).
+- **Миграции:** SQL N−1/N совместимость; автоматическое выполнение DROP/RENAME в одном релизе с кодом запрещено, contract в отдельном manual gate.
