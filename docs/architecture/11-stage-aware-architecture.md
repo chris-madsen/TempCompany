@@ -18,7 +18,7 @@
 | Stage | Время | On-prem / код | AWS accounts | Runtime / изменения |
 | --- | --- | --- | --- | --- |
 | **S0: As-Is + Stabilize** | W1–2 | Исходные DEMO/DEV/QA Windows VM и DB MySQL VM; TeamCity/Jira. Клиентские коробки на своих серверах | **Нет AWS workload** | Секреты, privacy, off-host backup/restore, диагностика .NET/MySQL |
-| **S1: Foundation** | W3–8 | TeamCity продолжает сборки on-prem. .NET PoC contract+Linux compatibility | Management/Organizations, Log Archive, Security и Staging account **без обязательного app runtime** | GitHub Actions OIDC roles для Staging, Terraform/Terragrunt state/guardrails. **Нет TGW, prod ASG/RDS** |
+| **S1: Foundation** | W3–8 | TeamCity выполняет self-service deploy/rollback Dev/QA/Demo on-prem по ролям. .NET PoC contract+Linux compatibility | Management/Organizations, Log Archive, Security и Staging account **без обязательного app runtime** | GitHub Actions OIDC roles для Staging, Terraform/Terragrunt state/guardrails. **Нет TGW, prod ASG/RDS** |
 | **S2: AWS Staging (A2 paid Hybrid)** | M3–4 | Dev/QA on-prem, синтетические данные | Staging VPC + Security/Logs, **prod пустой или не создан** | Windows EC2 app/ingest PoC, SQS+DLQ, RDS Single-AZ, **single-node Redis**, ALB, CloudWatch/OTel, **Client VPN Entra SAML напрямую в staging VPC**, GHA OIDC |
 | **S3: Hosted B2B pilot** | M5–6 | Dev/QA и коробочные клиенты продолжают работать, без массовой миграции | Production **отдельный account/VPC**, Security/Logs central. **Network account только если реально нужен транзит** | 2 AZ: ALB/WAF, Windows ASG ingress+web после PoC, SQS/DLQ, consumers с DB cap, **RDS MySQL Multi-AZ**, **Redis primary+replica Multi-AZ**, backups/PITR, SSM; IAM Identity Center; GitHub Actions prod approval. **Нет VPN-маршрута к prod** |
 | **S4: B2C beta** | M7–9 | Legacy QA/Dev сохранены | Те же stage/prod accounts; новые аккаунты **не обязательны** | S3 infra + B2C auth/tenancy, freemium quota, fair-use/abuse limits, отдельная AI jobs queue при необходимости, cost metering per user/tenant; когорты по capacity |
@@ -70,17 +70,17 @@ flowchart LR
   IDP --> CVPN["Client VPN - Staging account: VPC association"]
   CVPN --> APP["Private Windows EC2 staging"]
   GHA["GitHub Actions OIDC → stage role"] --> APP
-  TEST["Synthetic agents"] --> ALB["Staging ALB + WAF test rules"]
+  TEST["Synthetic agents"] --> ALB["Staging ALB: 2 AZ subnets + WAF test rules"]
   ALB --> ING["Ingestion prototype"]
   ING --> QUEUE[("SQS Standard + DLQ")]
   QUEUE --> CON["Bounded consumer: idempotent SQL"]
-  CON --> DB[("RDS MySQL Single-AZ")]
+  CON --> DB[("RDS MySQL Single-AZ; DB subnet group 2 AZ")]
   WEB["Web/API prototype"] --> REDIS[("Single-node Redis OSS")]
   WEB --> DB
   REDIS -.->|"guarded fallback"| DB
 ```
 
-Client VPN **в Staging account + VPC subnet association, без TGW**. Для одного VPC это проще; Entra SAML IdP для Client VPN находится в соответствующем AWS account. Site-to-Site VPN нужен только если **внутренние VM** должны маршрутизироваться в staging; тогда сравнить direct VGW на VPC с будущим TGW. VPN failure **не должен прерывать внешний ingestion**. Stage Single-AZ не доказывает HA: для S3 отдельно временно прогнать HA-like failure tests.
+Client VPN **в Staging account + VPC subnet association, без TGW**. Для одного VPC это проще; Entra SAML IdP для Client VPN находится в соответствующем AWS account. Site-to-Site VPN нужен только если **внутренние VM** должны маршрутизироваться в staging; тогда сравнить direct VGW на VPC с будущим TGW. VPN failure **не должен прерывать внешний ingestion**. **S2: сеть в двух обычных AZ Frankfurt:** ALB использует две подсети (разные AZ, /27 или крупнее и минимум 8 свободных IP в каждой); private DB subnet group — две AZ. App EC2 и RDS instance остаются в одной AZ, Redis single-node; вторая AZ не означает второй сервер или standby. [AWS ALB](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html#subnets-load-balancer), [RDS VPC](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html). Stage не доказывает HA: для S3 отдельно временно прогнать HA-like failure tests.
 
 ## 5. S3 — pilot production после gate S2
 
@@ -171,8 +171,8 @@ flowchart LR
 
 | Gate | Измеримые доказательства | Подписывает |
 | --- | --- | --- |
-| S0→S1 | Секреты ротированы, дампы устранены, backup восстановлен, диагностированы MySQL и client pools, active agents/payload измерены | Product/data owner + .NET + sysadmins |
-| S1→S2 | AWS account audit и IAM/OIDC тесты, IaC state access, GHA stage role, no prod route, Linux/service compatibility PoC | DevOps + IT/Security + .NET lead |
+| S0→S1 | Секреты ротированы, дампы устранены, backup восстановлен, симптом и гипотезы RCA с уровнем уверенности записаны; при утраченных логах продолжить S1; baseline измерен или назначен владелец измерения | Product/data owner + .NET + sysadmins |
+| S1→S2 | Общее: QA self-service install/rollback и lead time против 1–2 дней, RBAC Dev/QA/Demo. A2: AWS account audit, IAM/OIDC, state, no prod route; A1/B: Linux/CI PoC и соответствующие gates | DevOps + IT/Security + .NET lead |
 | S2→S3 | ACK + SQL idempotency, SQS outage behavior, MySQL down 20min, Redis fail/DB stampede, staging DAST/tenant isolation, Windows boot + N−1 in HA-like env, **re-priced S3** | QA + .NET + DevOps + product/data owner |
 | S3→S4 | Signed pilot release, small B2B cohort incident SLO + restore drill, CloudTrail/GuardDuty, WAF origin bypass, full forecast incl Redis/VPN/WAF/LLM, operational ownership | Product + release owner + Security |
 | S4→S5 | Successful B2C cohort, model DAU vs active concurrency, p95/p99, cost per report/tenant, no privacy breaches; S5 scaling ADR approved only as needed | Product + DevOps + QA |
@@ -200,3 +200,6 @@ flowchart LR
 **Self-hosted A:** такие же требования и стадии, но private OSS Collector → Prometheus/Grafana/Loki/Tempo на собственных VM; никаких управляемых AWS-сервисов в строгом OSS варианте.
 
 **Trace context не равно аутентификации.** HTTP \`traceparent\` только после validation; SQS связать через server-owned context/Span Links и stable batch_id. Не отправлять в диагностику raw URL/окна/LLM prompts. Ошибка diagnostics **не блокирует** бизнес ingest.
+
+
+**S1 переходная поставка всех вариантов:** [TeamCity self-service на Windows VM](14-legacy-windows-delivery.md). S3 gate не зависит от получения исчезнувших исторических логов, но требует воспроизводимый burst/DB outage, сверку ACK IDs, drain и alert (TC-036).
