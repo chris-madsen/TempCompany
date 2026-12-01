@@ -2,9 +2,13 @@
 
 **Статус:** NOT STARTED · **Цель:** ограниченный клиентский hosted-production с понятным владельцем и проверяемым восстановлением. [Годовой план](00-year-plan.md).
 
+## Реальная архитектура стадии
+
+**Впервые появляется Hosted Production AWS:** независимый Prod account/VPC, две AZ для app и управляемой DB/Redis HA. Network account/TGW не покупаем, если нет нужды в multi-VPC transit; инженеры в Prod через IAM Identity Center/SSM, а не офисный VPN. Схема [ARCH-STAGES §5](../architecture/11-stage-aware-architecture.md). Pilot — **несколько B2B tenants**, не архитектура на 100k одновременно активных агентов.
+
 ## Deliverables
 
-- [ ] Production AWS account: public ALB/WAF+TLS, EC2 Windows ASG минимум в двух AZ для stateless ingestion/web; private RDS MySQL Multi-AZ, SQS+DLQ, KMS/Secrets; Org CloudTrail/GuardDuty и строгий IAM. [AWS](../architecture/04-aws-accounts-and-terraform.md).
+- [ ] **Только после S2 gate:** Production AWS account, ALB/WAF+TLS, Windows EC2 ASG минимум в двух AZ для stateless ingestion/web (после успешного .NET PoC); private RDS MySQL Multi-AZ, Redis primary+replica Multi-AZ, SQS+DLQ, KMS/Secrets; CloudTrail/GuardDuty/IAM. [AWS](../architecture/04-aws-accounts-and-terraform.md).
 - [ ] Отдельный prod/app + production-стек с минимальными правами на DB, network boundaries, edge origin lock, per-tenant quotas, ограничение AI LLM payload/токенов.
 - [ ] Release approval через GitHub Actions OIDC → staging → GitHub Environment production approval, immutable artifact, canary по нескольким B2B tenants, rollback кода, контроль совместимости schema и on-prem.
 - [ ] On-call rota + владелец DB/инцидента + согласованные рабочие часы SLO; реальный алерт до человека, runbook, postmortem exercise.
@@ -16,4 +20,4 @@
 
 **Владелец:** Product owner approves release; .NET/DevOps + privacy/security owner + QA submit evidence. **Успех:** отсутствуют неисправленные блокирующие P0 privacy/security/data-loss риски, подтверждены реальные RTO/RPO, пилот работает с включённым rollback/kill switch. **Нельзя:** мигрировать 200 компаний сразу или заявлять готовность B2C. **Статус:** NOT RUN.
 
-**Pilot readiness дополнен:** Redis ElastiCache OSS primary/replica Multi-AZ в private subnets, AWS Client VPN SAML Entra staging-only, GitHub Actions cloud deploy и отдельный SQL CONTRACT gate, Golden Signals + SLO error budget, Redis-failover/DB stampede drill. FinOps-котировка должна учитывать Redis и Client VPN (≈$4 099/мес с резервом в иллюстративном расчёте; требуется approve).
+**Pilot readiness дополнен:** Redis ElastiCache OSS primary/replica Multi-AZ в private subnets, Client VPN SAML Entra живёт **в staging account** и не маршрутизируется в Prod, GitHub Actions cloud deploy и отдельный SQL CONTRACT gate, Golden Signals + SLO error budget, Redis-failover/DB stampede drill. Прежняя условная модель $4 099/мес включала **опциональные TGW/Site-to-Site**, не полностью учитывала WAF/security/LLM; перед pilot **обязателен новый реальный pricing и formal budget approval**.
