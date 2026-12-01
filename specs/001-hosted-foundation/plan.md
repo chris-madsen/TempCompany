@@ -75,33 +75,37 @@ AI jobs формируют отчёты вне критического пути
 
 ## 5. Два варианта развертывания
 
-| Решение | A: управляемые облачные сервисы | B: только open source на VM |
+**Локальная маркировка:** A = полностью self-hosted OSS, B = гибридный AWS (предпочтительный). В исходном задании PDF метки противоположны; перед сдачей это нужно привести к буквам заказчика.
+
+| Решение | A: Self-hosted OSS на своих/арендованных VM | B: Hybrid AWS (Dev/QA on-prem, Staging/Prod AWS) |
 | --- | --- | --- |
-| Исполнение TempCore | Windows EC2 на первом этапе, пока Windows-зависимости неизвестны; автоматизированный rollout | Linux VM/systemd после успешного PoC переноса .NET Windows Service; иначе **BLOCKED** |
-| Входящий трафик | Managed Load Balancer + TLS / WAF при необходимости | HAProxy, самостоятельная TLS/security конфигурация |
-| Очередь | SQS Standard + DLQ, at-least-once, возможен повтор/нарушение порядка | RabbitMQ quorum queues, включая собственную эксплуатацию и recovery |
-| База | RDS MySQL Multi-AZ (standby/failover; не считать standby read replica) | MySQL Community + репликация/failover, собственный backup и журнал |
-| CI/CD | Существующий TeamCity как оркестратор сборки + управляемый release через IaC/SSM | Jenkins + OSS Git/Ansible, если исходная лицензия TeamCity несовместима с «только OSS» |
-| Секреты | IAM/Secrets Manager | OpenBao или другой OSS секретный сервис, включая процедуру unseal/recovery |
-| Наблюдаемость | CloudWatch + алерты и runbooks | Prometheus/Grafana/Loki/Alertmanager, patch/backup/HA этих компонентов |
-| Ответственность за DB/queue | Поставщик обслуживает платформу, команда отвечает за схему, запросы, throughput, retries и данные | Команда отвечает за всё: установка, обновления, failover, backup, capacity, ночные инциденты |
+| Исполнение TempCore | Linux VM/systemd **после** PoC Windows Service; иначе BLOCKED | Windows EC2 ASG 2 AZ как безопасный первый шаг |
+| Входящий трафик | HAProxy + TLS, самостоятельное резервирование | ALB / WAF и private EC2 |
+| Очередь | RabbitMQ quorum + DLQ | SQS Standard + DLQ, at-least-once |
+| База | MySQL Community cluster/replication + binlogs/PITR | RDS MySQL Multi-AZ (standby не read replica) |
+| Redis | **Redis OSS 8 AGPLv3**, primary/replica/Sentinel | **Amazon ElastiCache Redis OSS**, private Multi-AZ prod; staging single-node |
+| Cloud CI/CD | Self-hosted OSS Forgejo/Jenkins + Ansible/Terraform | **GitHub Actions OIDC/STS + Environments**, immutable artifact → stage/prod via SSM/AMI |
+| VPN для людей | OSS VPN/SSO при согласовании | **AWS Client VPN + Entra ID SAML** для staging; Site-to-Site IPsec только условно, не SAML |
+| Миграции БД | N−1/N **Expand/Migrate/Switch/Contract**, contract отдельно | Те же N−1/N release gates GitHub Actions, binary rollback без SQL downgrade |
+| Secrets | OpenBao/SOPS/ACL | Secrets Manager/IAM и scoped keys |
+| Monitoring | Prometheus/Grafana/Loki/Alertmanager, **4 Golden Signals** | CloudWatch/OTel, **4 Golden Signals, SLO burn rates** |
+| Responsibility | Команда владеет DB/queue/cache/backup/failover целиком | Managed DB/queue/cache снижает infra operations, код и корректность на команде |
 
-**Рекомендация A:** при 2 sysadmins и отсутствии продуктовой DevOps-культуры managed-сервисы могут экономить время, необходимое на стабилизацию приложения. Отказы от этого решения: vendor lock-in, региональная стоимость, границы ответственности провайдера; даже RDS Multi-AZ не лечит плохие запросы и saturation.
+**Рекомендация B:** за шесть месяцев и малой командой managed-сервисы могут снизить риск, но AWS-смета с Redis+Client VPN пересчитана примерно на $4,1 тыс./мес с 25% резервом **по условным ставкам**. Если бюджет меньше — пересматриваем scope и расчёты; нельзя незаметно выключить HA/security. Вариант A возможен только после Linux compatibility PoC и доказательства OSS-лицензирования.
 
-**Смысл B:** отсутствие платы за лицензии и managed-сервисы не означает отсутствие расходов. Потребуются резервные узлы, тестирование failover, мониторинг RabbitMQ quorum, обслуживание MySQL, self-hosted CI и дежурства. Риск уложиться в шестимесячный срок выше.
+**Критический эффект Redis:** он повышает производительность чтения, но **не** durable queue, не основной storage и не гарантия идемпотентности; при miss storm fallback на MySQL ограничен.
 
-**Важно о SQS:** Standard допускает повторную доставку и не гарантирует порядок сообщений; поэтому гарантии целостности должны находиться в обработчике и модели данных. Источник: [AWS SQS Standard](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html).  
-**Важно о RDS:** Multi-AZ обеспечивает резервирование и failover на уровне БД, а не бесплатное масштабирование чтений. Источник: [AWS RDS Multi-AZ](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html).
+**Официально:** SQS Standard at-least-once, MySQL Multi-AZ standby failover без read scaling, AWS Client VPN SAML поддерживается, Site-to-Site IPsec SAML не поддерживает. [Подробный Entra VPN](../../docs/architecture/08-identity-and-vpn.md), [CI и миграции](../../docs/architecture/09-github-actions-and-db-migrations.md), [Redis](../../docs/architecture/10-redis-role-and-failure.md), [Golden Signals](../../docs/architecture/05-observability-autoscaling.md).
 
 ## 6. Предварительная экономика и критерий выбора
 
 Бюджет исходника — «несколько тысяч долларов в месяц», без точного числа. **Гипотеза ~$4 000/мес** используется только как внутренний ориентир для сравнения, а не оценка счета.
 
-Для A отдельно оценить: Windows compute + лицензии в тарифе, ALB/WAF, RDS Multi-AZ + storage/PITR, SQS/DLQ, сетевой трафик, наблюдаемость/логи, non-prod и резерв. Внешний LLM — отдельная статья **только по предлагаемому допущению**, подлежащему проверке.
+Для B (Hybrid AWS) отдельно оценить: Windows compute + лицензии в тарифе, ALB/WAF, RDS Multi-AZ + storage/PITR, SQS/DLQ, ElastiCache Redis OSS, Client VPN/Entra SAML (плюс необязательный Site-to-Site), сеть, observability, non-prod и резерв. Внешний LLM — отдельная статья **только по предлагаемому допущению**, подлежащему проверке.
 
-Для B отдельно оценить: VM под HAProxy, queue quorum, MySQL primary+replica, storage и внешние backups, telemetry, CI/CD, сетевой трафик, обновления ОС/сервисов, on-call и инженерочасы. Стоимость человеческой эксплуатации и риск потери клиентов не равны нулю.
+Для A (Self-hosted OSS) отдельно оценить: VM под HAProxy, RabbitMQ quorum, Redis OSS HA, MySQL cluster, storage и внешние backups, telemetry, OSS CI/CD, сеть, патчи и инженерочасы/on-call. Стоимость человеческой эксплуатации и риск потери клиентов не равны нулю.
 
-**Условие принятия архитектуры:** не выбирать размер VM и число нод по 100 000 users без load test; провести сравнение двух смет по одинаковой модели batch/RPS, retention, SLO и времени команды. Если A не укладывается в потолок — снизить заданные требования, размер pilot или пересмотреть B, не выдавая сверхбюджетное решение за реализуемое.
+**Условие принятия архитектуры:** не выбирать размер VM и число нод по 100 000 users без load test; провести сравнение двух смет по одинаковой модели batch/RPS, retention, SLO и времени команды. Если B не укладывается в потолок — снизить заданные требования, размер pilot или пересмотреть A, не выдавая сверхбюджетное решение за реализуемое.
 
 ## 7. Права, эксплуатация и безопасные релизы
 
@@ -111,14 +115,14 @@ AI jobs формируют отчёты вне критического пути
 - **QA:** сценарии нагрузки, восстановления, совместимости и изоляции.
 - **Release owner (назначить):** разрешение выката в оговорённое непиковое окно; pipeline исполняет и протоколирует.
 - **On-call (назначить):** продуктовая команда отвечает за приложение, platform owner — queue/DB/cloud, sysadmins — хосты. Нельзя обещать 24×7 без графика и компенсации.
-- **DB schema:** изменения согласованы backend lead + platform owner; expand/contract; rollback приложения не подменяет rollback несовместимой схемы.
+- **DB schema:** backend lead + platform owner, обязательная backward compatibility N−1/N по EXPAND/MIGRATE/SWITCH/CONTRACT, destructive contract отдельно; rollback кода без downgrade SQL.
 
 Нечувствительные test fixtures вместо необезличенных дампов; секреты через контролируемое хранилище; токены и пароли не должны появляться в логах/артефактах CI. Любые прямые production access через break-glass — по аудируемой процедуре.
 
 ## 8. Миграция без остановки бизнеса
 
 1. **Недели 1–2: остановить развитие риска.** Убрать реальные необезличенные дампы с Dev/QA, ротировать ключи, сделать независимые backup/restore test, подключить DB/.NET baseline и воспроизвести saturation. Назначить incident owner.
-2. **Недели 3–8: управляемость релиза.** IaC, единые окружения, автоматизированный rollout TeamCity, health probes/rollback, мониторинг и доступы; начать совместимый PoC выделения ingestion без отказа от коробочного продукта.
+2. **Недели 3–8: управляемость релиза.** IaC, единые окружения, автоматизированный rollout GitHub Actions OIDC для AWS staging/prod, N−1/N schema migrations, health probes/rollback, мониторинг и доступы; начать совместимый PoC выделения ingestion без отказа от коробочного продукта.
 3. **Месяцы 3–6: ограниченный hosted pilot.** Запустить отдельный ingress/queue/consumers, ограниченный доступ tenants, fault injection, нагрузочный и recovery test, проверку LLM budget, постепенное подключение клиентов. Запускать переключения вне критичных рабочих часов; не мигрировать 200 компаний разом.
 
 ## 9. Уязвимости и приостановки
@@ -127,7 +131,7 @@ AI jobs формируют отчёты вне критического пути
 - **Q-06:** 1 млн событий/час ≈278 events/s в среднем за час, но HTTP RPS определяется числом активных агентов и размером batch; 100 000/30 ≈3 333 RPS при полной одновременной активности. Burst может быть выше.
 - **Q-07/Q-08:** global ordering, retention, residency, privacy не утверждены.
 - **Q-10/Q-13:** RTO/RPO и отсутствие потерь подтверждённых событий при DR не равнозначны. Сообщения, удалённые из очереди после SQL commit, не восстановятся из устаревшей копии БД без отдельного архива.
-- **Q-11:** B Linux migration зависит от PoC.
+- **Q-11:** A Linux migration зависит от PoC.
 - **Q-12:** невозможно объявить on-call ответственным без назначения реальных владельцев.
 
 ## 10. Связь со спецификацией и реализацией
