@@ -1,0 +1,17 @@
+# Стадия 2 — Architecture & AWS Staging (месяцы 3–4)
+
+**Статус:** NOT STARTED · **Цель:** доказать архитектуру на нагрузке и отказах до запуска hosted. [Годовой план](00-year-plan.md).
+
+## Deliverables
+
+- [ ] Отделить приём от web/AI на уровне процесса с PoC и тестом совместимости Windows desktop agent / on-prem TempCore.
+- [ ] Staging AWS: ALB/private EC2 ingestion/web, durable SQS/DLQ, bounded consumers, RDS MySQL; idempotency + tenant server binding. [DFD](../architecture/02-ddd-and-dfd.md).
+- [ ] Измерить ack p50/p95/p99, attempts/duplicates, AWS network traffic, actual batch distribution, SQL inserts/locks/connection pool.
+- [ ] Load: 1 млн events/h, отдельные bursts ~2 000/10 000 batches/s как стресс-профили, очередь и consumer drain при DB down 15–20 мин; N-1 test если применимо. [CAP-001](../architecture/00-capacity-and-system-design-checklist.md).
+- [ ] По бенчмарку задать ingress ASG scaling по RequestCountPerTarget/validated batches/s и consumers по backlog per worker, с DB connection limits. [OBS-001](../architecture/05-observability-autoscaling.md).
+- [ ] Выбрать Cloudflare WAF **или** AWS WAF на ALB, test origin bypass, no CAPTCHA на agent ingestion; DAST OWASP ZAP в staging + negative tenant tests. [SEC-001](../architecture/06-security-devsecops.md).
+- [ ] Проверить encrypted backups/restore и C# security policies, отчёты CI evidence.
+
+## Gate
+
+**Владелец:** .NET lead/QA/DevOps. **Успех:** ACK only after durability; отсутствие дублей при повторах; корректные ошибки при недоступности очереди; не теряются подтверждённые события в оговорённом тесте; Azure/AWS? **Нет**: только согласованный AWS/Staging target. Показаны SQL + telemetry + алерты. **Если не выполняется:** no prod. **Статус:** NOT RUN.
