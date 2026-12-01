@@ -2,14 +2,16 @@
 
 **Статус:** проект, ни один AWS-ресурс не развёрнут. **Дата:** 2026-12-01. **Основания:** [AWS design review](../reviews/2026-12-01-aws-well-architected-design-pass.md), [BMAD 16-section review](../reviews/2026-12-01-bmad-infrastructure-checklist-pass.md), [roadmap](../roadmap/00-year-plan.md). **Правило:** не переносить целевое состояние S5 в S0–S2. Каждый stage имеет отдельный runtime footprint, аккаунты, данные, gates, риски и стоимость.
 
-## 0. Названия архитектур
+## 0. Названия архитектур — единая маркировка PDF
 
-| Словарь | Self-hosted OSS | Hybrid AWS |
+| Режим задания | Реализации | Ограничения |
 | --- | --- | --- |
-| **Внутренние обозначения TempCompany** (уже используются в репо) | **A** | **B** |
-| **Оригинальное тестовое PDF** | **B — без платных лицензий/managed services** | **A — managed/paid services** |
+| **A — платные сервисы разрешены** | **A1: Self-hosted OSS runtime + paid support/backup/edge/LLM**, **A2: Hybrid AWS managed** | Можно покупать managed components, платную поддержку и лицензии. Бюджет несколько тысяч $/мес, выбор обосновать |
+| **B — полностью Open Source** | **B: Self-operated OSS на собственных/unmanaged VM**, включая OSS CI/IaC/WAF/IdP и **собственное LLM inference** | Нет платных лицензий и потребляемых managed-сервисов; аренда IaaS/труд инженеров разрешены, но TCO нужен |
 
-Буквы различаются! Для презентации работодателю обязательно использовать **PDF A = Hybrid AWS / B = Self-hosted OSS**. Внутренние документы пока сохраняют A=OSS, B=Hybrid. Сохранены согласованные ранее решения: TeamCity+Jira для on-prem, **GitHub Actions OIDC** для AWS staging/prod, **Redis в обоих вариантах** начиная с новой тестовой среды, Entra ID SAML для **AWS Client VPN сотрудников**, отдельный Site-to-Site IPsec только при реальной необходимости связи офисных серверов. **SAML не используется для аутентификации Site-to-Site VPN.** В строго OSS-only варианте не полагаемся на платные или managed CI сервисы.
+Буквы **теперь совпадают с PDF**, никаких «внутренних B=OSS/A2=Hybrid». **A1/A2 — две технические реализации одного платного варианта A**, B — альтернативный режим. Дополнительная операционная монетизация продукта B (support/внедрение/обучение/B2C) — отдельная бизнес-модель, не способ сделать платные сервисы частью B. [Полное сравнение и экономика B](13-paid-options-and-oss-economics.md).
+
+**Неизменные общие исходные условия S0:** 4 VM Windows, MySQL, TeamCity+Jira+RDP. В A2 с S1/S2 — GitHub Actions OIDC, Entra ID SAML Client VPN для инженеров staging, Redis с S2. В A1/B — Linux+OSS components с S2 только после PoC; **B не может включать external managed LLM, платный CI, современный BUSL Terraform, Windows runtime** без нарушения режима. **B требует OpenTofu** и самостоятельного OSS inference (или отдельного согласованного исключения, после которого нельзя называться strict B).
 
 ## 1. Stage inventory: что действительно появляется и когда
 
@@ -17,7 +19,7 @@
 | --- | --- | --- | --- | --- |
 | **S0: As-Is + Stabilize** | W1–2 | Исходные DEMO/DEV/QA Windows VM и DB MySQL VM; TeamCity/Jira. Клиентские коробки на своих серверах | **Нет AWS workload** | Секреты, privacy, off-host backup/restore, диагностика .NET/MySQL |
 | **S1: Foundation** | W3–8 | TeamCity продолжает сборки on-prem. .NET PoC contract+Linux compatibility | Management/Organizations, Log Archive, Security и Staging account **без обязательного app runtime** | GitHub Actions OIDC roles для Staging, Terraform/Terragrunt state/guardrails. **Нет TGW, prod ASG/RDS** |
-| **S2: AWS Staging (Hybrid B)** | M3–4 | Dev/QA on-prem, синтетические данные | Staging VPC + Security/Logs, **prod пустой или не создан** | Windows EC2 app/ingest PoC, SQS+DLQ, RDS Single-AZ, **single-node Redis**, ALB, CloudWatch/OTel, **Client VPN Entra SAML напрямую в staging VPC**, GHA OIDC |
+| **S2: AWS Staging (A2 paid Hybrid)** | M3–4 | Dev/QA on-prem, синтетические данные | Staging VPC + Security/Logs, **prod пустой или не создан** | Windows EC2 app/ingest PoC, SQS+DLQ, RDS Single-AZ, **single-node Redis**, ALB, CloudWatch/OTel, **Client VPN Entra SAML напрямую в staging VPC**, GHA OIDC |
 | **S3: Hosted B2B pilot** | M5–6 | Dev/QA и коробочные клиенты продолжают работать, без массовой миграции | Production **отдельный account/VPC**, Security/Logs central. **Network account только если реально нужен транзит** | 2 AZ: ALB/WAF, Windows ASG ingress+web после PoC, SQS/DLQ, consumers с DB cap, **RDS MySQL Multi-AZ**, **Redis primary+replica Multi-AZ**, backups/PITR, SSM; IAM Identity Center; GitHub Actions prod approval. **Нет VPN-маршрута к prod** |
 | **S4: B2C beta** | M7–9 | Legacy QA/Dev сохранены | Те же stage/prod accounts; новые аккаунты **не обязательны** | S3 infra + B2C auth/tenancy, freemium quota, fair-use/abuse limits, отдельная AI jobs queue при необходимости, cost metering per user/tenant; когорты по capacity |
 | **S5: Controlled scale** | M10–12 | On-prem сокращать только при ROI | Опциональные Network/Tooling/DR accounts **по необходимости** | По замерам расширить/разнести ASG/RDS/Redis; если нужно — изолированные tenant cells и отдельные DB/queue failure domains, Linux Worker/Spot после PoC |
@@ -148,18 +150,22 @@ flowchart LR
 - **S5:** если одно SQL/queue failure domain недостаточно после tuning/quotas, переход к cells/tenant sharding **только через отдельный ADR**, migration tests и расчёт восстановления. Это возможность, **не** обязательство на M12.
 - **Network/Tooling/DR accounts:** вводить при multi-VPC connections, dedicated runners или recovery requirements; не потому, что они красиво выглядят в конечной схеме.
 
-## 7. A: эволюция Self-hosted OSS (альтернатива)
+## 7. A1 платный Self-hosted OSS и B строго Open Source — различия по стадиям
 
-| Stage | На собственных VM | Gate |
+**S0** у обоих — существующие Windows VM с инцидентом и незакрытыми P0, **это не целевое OSS runtime**. Внешний оператор на S0 не освобождает TempCompany от исправления secrets и data dumps. Подробные диаграммы S3 обоих режимов: [ARCH-OPTIONS-002](13-paid-options-and-oss-economics.md#3-диаграммы-что-добавляется-к-общему-ingestion-backbone-на-s3).
+
+| Stage | **A1: Paid Self-hosted OSS** | **B: Strict OSS** |
 | --- | --- | --- |
-| S0 (W1–2) | Те же Windows VM как факты, но это **ещё не OSS-only** | Безопасные dumps, secrets, независимый backup |
-| S1 (W3–8) | Linux compatibility PoC для TempCore; Forgejo + OSS CI runner, Ansible/Terraform provider, изоляция VM | Если Windows-only бинарь обязателен — **вариант A BLOCKED** |
-| S2 (M3–4) | Stage: HAProxy, single RabbitMQ, MySQL Community, **Redis 8 OSS**, Linux app/systemd, Prometheus/Grafana/Loki | Idempotency, queue, DB saturation, Redis fail; single-node не объявлять HA |
-| S3 (M5–6) | Prod: 2+ ingress/web VM; 3×RabbitMQ quorum, 3×MySQL Group Replication или выбранный HA, Redis primary+replica и 3 Sentinel, 2×HAProxy с проверенным failover, off-site PITR | Независимые физические fault domains, fault drills, owners DB+queue+Redis, on-call. Без операторов HA — NO-GO |
-| S4 (M7–9) | Fair-use/quotas, user isolation и AI quotas | SLO/economics и storage |
-| S5 (M10–12) | Горизонтальные VM, партиционирование tenant только при фактической необходимости | Capacity, fault tests, on-call TCO |
+| **S0 (W1–2)** | Ротация секретов, off-host backup, диагностика MySQL/ADO.NET, без новых платных managed компонентов до согласования | Те же существующие VM как transitional legacy, не выдавать Windows/TeamCity/Jira за OSS-target |
+| **S1 (W3–8)** | Linux PoC, договориться с paid DBA/backup/on-call provider и реальным SLA/ответственностью; инфраструктурный Terraform+Terragrunt допускается | Linux PoC; **license audit Windows/TeamCity/Jira/Terraform/Redis/LLM/drivers**; проект Forgejo+OpenTofu+Terragrunt, WireGuard/OSS IdP; испытать возможность OSS local inference |
+| **S2 (M3–4)** | Staging Linux на своих VM: HAProxy/MySQL/RabbitMQ/Redis single-node; платный консультант может сопровождать тест восстановления, внешний LLM API доступен | Staging Linux VM с теми же OSS-сервисами, OSS CI/IaC, **локальный OSS LLM** proof quality/latency/compute; никакой managed LLM |
+| **S3 (M5–6)** | Собственная prod VM HA: 2+ app nodes, 3×RabbitMQ quorum, 3×MySQL Group Replication или выбранная topology, Redis HA + 3 Sentinel voters, 2×HAProxy, offsite PITR, **оплачиваемый DBA/on-call/backup/edge SLA** | Такая же self-hosted OSS HA; **весь** stack/CI/alerts/LLM inference self-operated без платных лицензий и потребляемых managed-сервисов. **NO-GO** без персонала/HA/AI PoC |
+| **S4 (M7–9)** | B2C beta quotas, оплаченные external LLM reports, SLA support, cost per tenant | B2C beta freemium, OSS-hosted inference + fair-use tokens, платные contracts support/внедрения как доход (НЕ ПО managed dependency) |
+| **S5 (M10–12)** | Rightsize self-managed VMs, договоры поддержки по росту инцидентов, cells только по метрикам | Self-operated scale MySQL/queue/Redis/local inference, OSS support revenue vs реальные SRE+GPU расходы |
 
-**Цена:** OSS-only означает эксплуатационные часы/HA и разрешённые лицензии виртуализации/OS/CI/Redis. **GitHub Actions SaaS не обязателен в строгом OSS варианте**, даже если публичная GitHub репа есть.
+**Критический эффект модели AI:** в B исходный внешний LLM API из PDF является нарушением ограничения "без managed-сервисов"; для строгого B требуется перевести **инференс на собственные VM** с OSS serving и допустимой по лицензии моделью. Стоимость и качество до PoC неизвестны и могут сделать срок или бюджет нерентабельными. **Если компания не открывает сам TempCore**, но использует OSS инфраструктуру, это соответствует инфраструктурному прочтению задания; требование *полностью открытого кода самого продукта* требует отдельного решения правообладателя и изменения коммерческой модели.
+
+**Дешёвая VM ≠ дешёвая ответственность.** A1 платит подрядчику за контур операции, но не удаляет MySQL/RabbitMQ/Redis ownership; B должен обеспечить те же SLO/DR/патчи/распределение дежурств самостоятельно. Оба варианта требуют Open Source license compliance, включая Redis 8 AGPLv3; в B OpenTofu предпочтителен вместо BUSL Terraform.
 
 ## 8. Stage gates и доказательства
 
