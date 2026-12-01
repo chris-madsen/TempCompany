@@ -73,3 +73,12 @@ TempCompany продаёт около 200 коробочных B2B-инстал�
 **Не факт исходного тестового:** продуктовая команда должна отдельно согласовать минимальный диагностический контракт агента. Он помогает отличить «агент ничего не прислал» от «ingestion не принял» и «consumer не записал», но **не** расширяет наблюдение за действиями пользователя. Для S3 B2B pilot достаточно технических ошибок sync, возраста локальной очереди, версии и времени последней успешной отправки; raw URL/окна/скриншоты в telemetry запрещены по умолчанию. Функция Activity Tracking продолжает работать при отказе диагностического канала.
 
 **Связанные acceptance:** [TC-029, TC-030, TC-032](../../specs/001-hosted-foundation/spec.md). **Дизайн:** [клиентская observability и стадии S0–S5](../architecture/12-client-and-ai-observability.md). **Решение владельца/privacy:** НЕ ПОЛУЧЕНО.
+
+
+## 9. Коммерческие варианты и порядок B2B/B2C (архитектурное предложение)
+
+**Исходное PDF:** A = платные managed-сервисы и инструменты допустимы; B = полностью OSS без платных лицензий/managed-компонентов, всё на своих/арендованных VM. [Сравнение A1/A2/B](../architecture/13-paid-options-and-oss-economics.md): **A1** self-hosted OSS runtime + paid DBA/on-call/offsite backup/edge и external LLM, **A2** Hybrid AWS managed и external LLM, **B** self-operated OSS VM и **собственное OSS LLM inference**. Никаких прежних инверсий A=OSS/B=AWS.
+
+**S0** ещё существующий клиентский инцидент и 4 internal VM; **S1** PoC/CI/identity; **S2** альтернатива staging; **S3** малый hosted B2B pilot выбранного варианта; **S4/S5** freemium B2C только с approval и measured capacity.
+
+**Монетизация B — гипотеза, не задание клиента:** support tiers, migration/setup, training/integrations, paid B2C plan и self-operated hosted services. Оплата поддержки клиентами не даёт права потреблять сторонний managed DB/LLM в strict B. Если OSS подразумевает публикацию TempCore, нужно согласие правообладателя и выбранная OSS-лицензия. [Приёмка TC-033/034](../../specs/001-hosted-foundation/spec.md). Объём продаж и цены не подтверждены.
