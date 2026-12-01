@@ -90,15 +90,17 @@ flowchart LR
 
 **Well-Architected:** оценены все шесть pillars, но официальный AWS Tool и фактические runtime evidence **NOT RUN**. [WAFR gap review](docs/architecture/07-aws-well-architected-review.md).
 
-## 6. Стоимость и ограничения
+## 6. Стоимость по стадиям (иллюстративно, не AWS Quote)
 
-| Тип | Иллюстративная оценка |
-| --- | ---: |
-| Hybrid AWS pilot (не подтверждённая котировка) | **$3 279/мес** без резерва |
-| Тот же pilot с 25% резервом | **$4 099/мес** |
-| Дополнительный security/edge сценарий +$500/мес и 25% резерва | **≈$4 724/мес**, выше ориентировочного лимита |
+| Стадия | Вариант B: Hybrid AWS | Модель расходов |
+| --- | --- | ---: |
+| S0 (W1–2) | Только существующие on-prem VM, AWS workloads нет | **$0 новых AWS compute**; работа/backup отдельно |
+| S1 (W3–8) | AWS Organizations + security/log bootstrap, без EC2/RDS/Client VPN | **Не оценено:** CloudTrail/Config/GuardDuty usage |
+| S2 (M3–4) | Staging Single-AZ с Redis и Client VPN напрямую в staging VPC | **≈$835.85/мес** без резерва (условная модель) |
+| S3 (M5–6) | Stage + Prod 2AZ HA, **без необязательных TGW/Site-to-Site** | **≈$3 145.45/мес**, или **$3 931.81** с резервом 25% |
+| S4/S5 (M7–12) | B2C beta → measured scale | **Не оценено** без DAU/concurrency, bytes/event и LLM tokens |
 
-Это **не AWS Pricing Calculator**; Cloudflare/WAF, GuardDuty, реальная LLM-инференция, лицензии и другие статьи требуют подтверждения. B2C 100k не оценён по реальному RPS. Экономия от Spot на редких AI jobs может быть меньше, чем стоимость правильного sizing RDS и Windows. [FinOps модель, тарифные пропуски и оптимизация](docs/finops/2026-12-cost-model.md).
+**Историческая модель $4 099** включала дополнительные TGW/Site-to-Site, удалённые из default S3. При условных новых расходах WAF/security +$500/мес S3 с резервом будет **≈$4 557/мес**, без LLM. Поэтому ни один из этих ориентиров не является подтверждением бюджета. Нужен региональный AWS Pricing Calculator и выбор Cloudflare или AWS WAF до S3 gate. [Полная FinOps модель](docs/finops/2026-12-cost-model.md).
 
 ## 6.1. Независимые ревью и изменения архитектуры
 
