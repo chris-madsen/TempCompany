@@ -1,6 +1,6 @@
 # Две целевые архитектуры: Self-hosted OSS и Hybrid AWS
 
-> **Обновление после независимых design reviews 01.12.2026:** топология зависит от стадии. Источник истины о наличии AWS/on-prem ресурсов — [ARCH-STAGES](11-stage-aware-architecture.md). **S0** исходные Windows VM, **S1** IAM/GHA/landing zone без runtime, **S2** single-AZ Staging с Client VPN Entra SAML напрямую в staging VPC и Redis single-node, **S3** Prod AWS 2AZ + RDS/Redis HA и ограниченная B2B cohort, **S4–S5** B2C и измеряемое масштабирование. **TGW/Network account/Site-to-Site необязательны**, если нет маршрутизации между несколькими VPC/офисными серверами. Инфраструктурные controls пока PLANNED, не VERIFIED.
+> **Обновление после независимых design reviews 01.12.2026:** топология зависит от стадии. Источник истины о наличии AWS/on-prem ресурсов — [ARCH-STAGES](11-stage-aware-architecture.md). **S0** исходные Windows VM, **S1** IAM/GHA/landing zone без runtime, **S2** Staging (2 AZ network, app/RDS Single-AZ) с Client VPN Entra SAML напрямую в staging VPC и Redis single-node, **S3** Prod AWS 2AZ + RDS/Redis HA и ограниченная B2B cohort, **S4–S5** B2C и измеряемое масштабирование. **TGW/Network account/Site-to-Site необязательны**, если нет маршрутизации между несколькими VPC/офисными серверами. Инфраструктурные controls пока PLANNED, не VERIFIED.
 
 
 **Статус:** проект на обсуждение. **Основание:** «Brokeree test.pdf» (вымышленный сценарий). **Ориентир запуска:** hosted B2B pilot за ~6 месяцев. **Связанные документы:** [DDD и DFD](02-ddd-and-dfd.md), [инцидент](01-incident-remediation.md), [AWS account topology](04-aws-accounts-and-terraform.md), [FinOps](../finops/2026-12-cost-model.md).
@@ -192,7 +192,7 @@ flowchart TB
 
 ### Где разместить CI/CD
 
-**Для AWS Staging/Production используем GitHub Actions**, GitHub Environments approvals, AWS OIDC/STS c отдельными ограниченными ролями stage/prod и один immutable artifact digest на все стадии. Доставка на Windows EC2 через SSM/CodeDeploy/AMI rollout без RDP. TeamCity можно временно оставить только для on-prem Dev/QA, но **не** в качестве cloud deployment orchestrator. БД меняем по **Expand → Migrate → Switch → Contract**, с совместимостью N−1/N: binary rollback без SQL downgrade. См. [CI/CD и миграции](09-github-actions-and-db-migrations.md).
+**Для AWS Staging/Production используем GitHub Actions**, GitHub Environments approvals, AWS OIDC/STS c отдельными ограниченными ролями stage/prod и один immutable artifact digest на все стадии. Доставка на Windows EC2 через SSM/CodeDeploy/AMI rollout без RDP. TeamCity выполняет self-service deploy/rollback существующих Windows Dev/QA/Demo с S1 ([процесс](14-legacy-windows-delivery.md)), но **не** является cloud deployment orchestrator. БД меняем по **Expand → Migrate → Switch → Contract**, с совместимостью N−1/N: binary rollback без SQL downgrade. См. [CI/CD и миграции](09-github-actions-and-db-migrations.md).
 
 Для начального Windows-compatible пути: приватные Windows EC2, ASG, baked AMI и SSM Agent. .NET Worker под Linux/containers и Spot — отдельное улучшение после OS compatibility PoC.
 
