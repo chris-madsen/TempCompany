@@ -1,241 +1,254 @@
-# TempCompany — System Design / DevOps Engineer
+# TempCompany — системное проектирование и DevOps
 
-**Архитектурное решение для тестового задания Brokeree (учебный вымышленный сценарий).** Вымышленный сценарий из `Brokeree test.pdf` (4 страницы).  
-**Дата:** 1 декабря 2026.  
-**Выбранный фокус:** надёжный сбор событий, изоляция отказов, безопасная эксплуатация и воспроизводимые релизы.  
-**Предпочтительный вариант:** A (managed) для запуска hosted B2B за 6 месяцев; B (OSS) как реалистичная, но более рискованная альтернатива.  
-**Использование ИИ:** анализ, проверка допущений, структурирование решения. Архитектурные решения и инженерные компромиссы требуют обсуждения и проверки автором.
+**Архитектурное решение по вымышленному сценарию из тестового задания Brokeree.** Это проектное предложение, а не описание инфраструктуры реального работодателя.  
+**Дата:** 1 декабря 2026 г.  
+**Основной фокус:** надёжный приём событий, ограничение области отказа, безопасная эксплуатация, воспроизводимые релизы.  
+**Рекомендация:** для первого hosted B2B-релиза выбрать вариант A (управляемые сервисы); вариант B (только open source на VM) оставить как полноценную альтернативу с более высокой эксплуатационной нагрузкой.  
+**ИИ:** использовался для анализа, подготовки и проверки текста. Предположения и решения, помеченные ниже, должны быть подтверждены человеком; опыт из резюме не расширяется вымышленными примерами.
 
-## 0. Business problem and priorities
+> Документ ориентирован на защиту за 5–10 минут и последующее обсуждение. Подробные требования, сценарии и незакрытые вопросы вынесены в [PRD по hosted-запуску](docs/prd/01-hosted-b2b.md), [PRD по эксплуатационной готовности](docs/prd/02-production-readiness.md) и [SDD-спецификацию](specs/001-hosted-foundation/spec.md). Эти документы являются **проектами на согласование**, а не утверждёнными требованиями работодателя.
 
-TempCompany переходит от ~200 отдельных on-prem B2B-инсталляций (~8 000 пользователей) к централизованному hosted-продукту за **6 месяцев**, затем к B2C и **100 000 активных пользователей за год**. При этом компания никогда не эксплуатировала клиентский hosted-production. TempCore — один .NET Windows Service, обслуживающий ingestion, кабинет и AI-отчёты. База MySQL на единственной Windows-VM, бэкап на том же диске. Деплой — вручную по RDP. Наблюдаемости нет; инцидент с пулом подключений положил весь сервис.
+## 0. Проблема бизнеса и приоритеты
 
-**Решаем в первую очередь:** (P0) гарантированно принимаем и сохраняем события, (P0) устраняем общий blast radius, (P0) приводим данные и секреты в безопасное состояние, (P0) получаем автоматизированный деплой + диагностику + восстановление. Полноценная B2C-монетизация — отдельно после hosted B2B pilot.
+Компания три года продаёт установленный у заказчика B2B-продукт: около **200 инсталляций и 8 000 пользователей суммарно**. За шесть месяцев нужно запустить впервые размещаемый самой компанией вариант (hosted), затем B2C с целью **100 000 активных пользователей через год**. При этом у компании нет опыта эксплуатации клиентского production.
 
-## 1. Functional requirements
+Сегодня один TempCore (.NET, Windows Service) одновременно принимает события от desktop-агентов, обслуживает веб-кабинет и генерирует AI-отчёты. MySQL 8.0 работает на одной Windows-VM; ночной дамп сохраняется на её же диске. TeamCity собирает артефакт, но релиз выполняется вручную по RDP. Наблюдаемости практически нет.
 
-| ID | Приоритет | Требование |
+**Главный риск:** сбой единственного общего зависимого компонента (например, пула подключений MySQL) способен остановить все функции и всех hosted-клиентов сразу.
+
+Приоритеты:
+1. **P0:** принимать и надёжно подтверждать события, переживать кратковременную недоступность БД.
+2. **P0:** сократить область отказа: отдельно управлять нагрузкой на ingestion, web и AI jobs.
+3. **P0:** устранить риски клиентских данных, секретов и резервных копий.
+4. **P0:** внедрить автоматизированные релизы, диагностику, восстановление и ответственность.
+5. **P1:** после hosted B2B pilot обеспечить путь к B2C; полную подписочную платформу сейчас не строить.
+
+## 1. Функциональные требования
+
+| Код | Приоритет | Поведение системы |
 |---|---|---|
-| F1 | P0 | Агент отправляет batch событий; сервис аутентифицирует агента/tenant и принимает batch. |
-| F2 | P0 | Система надёжно сохраняет подтверждённые batch, поддерживает повторную доставку без дублирования результатов. |
-| F3 | P0 | Пользователь просматривает активность, категории и отчёты в веб-кабинете. |
-| F4 | P0 | AI-отчёты генерируются асинхронно и не блокируют ingestion. |
-| F5 | P0 | Каждый клиент изолирован: доступ к данным только своего tenant. |
-| F6 | P0 | Релиз hosted-продукта автоматизирован, проверяем и откатываем. |
-| F7 | P1 | Сохраняется отдельный жизненный цикл коробочного B2B-продукта. |
-| F8 | P1 | B2C freemium: квоты и ограничения использования; реализацию биллинга выносим из scope этой работы. |
+| F-01 | P0 | Агент отправляет пачку событий; API определяет пользователя и tenant, проверяет полномочия. |
+| F-02 | P0 | Система подтверждает приём только после надёжного сохранения пачки. Повторный запрос с тем же идентификатором не порождает дублирующих записей. |
+| F-03 | P0 | Пользователь просматривает свою активность, категории и сформированные отчёты через веб-кабинет. |
+| F-04 | P0 | Генерация AI-отчётов выполняется в фоне и не блокирует ingestion. |
+| F-05 | P0 | Данные разных организаций изолированы во всех путях записи и чтения. |
+| F-06 | P0 | Деплой hosted-версии автоматизирован, проверяем и предусматривает откат приложения. |
+| F-07 | P1 | Сохраняется отдельная поставка коробочной версии и совместимость оговорённых контрактов. |
+| F-08 | P1 | B2C допускает квоты и ограничения использования; полноценный биллинг за пределами данного этапа. |
 
-## 2. Non-functional requirements: проектные цели, не факты из задания
+В исходном задании не зафиксированы точные API, модель авторизации и требования биллинга. Соответствующие детали ниже — **проектные предложения**, а не установленный факт.
 
-| Attribute | Предположение / критерий |
+## 2. Нефункциональные требования — предлагаемые цели
+
+| Область | Начальная цель / ограничение |
 |---|---|
-| Availability | 99,9% **для ingestion в рабочее время клиентов** как первоначальный SLO; конкретный бизнес-календарь надо определить. При ~176 рабочих часах/мес это около 10,6 мин допустимой недоступности. |
-| Durability | Не подтверждать агенту приём до долговременного сохранения; подтверждённые события должны переживать временную недоступность БД. Нулевые потери при повреждении уже записанной БД или региональной катастрофе **не** гарантируются без дополнительного независимого журнала/архива. |
-| Delivery semantics | At-least-once + идемпотентность, а не неосуществимое обещание exactly-once на всех границах. |
-| Performance | Не блокировать приём событий генерацией AI-отчётов; измерять p95/p99 ingestion latency и возраст очереди. |
-| Capacity | Работоспособность в будний пик и после накопления событий за выходные; проверять нагрузочным тестом. |
-| Security/privacy | TLS, шифрование хранения, tenant isolation, ограничение прав, ротация секретов, отсутствие сырых клиентских дампов на Dev/QA. |
-| Recoverability | Проверяемые PITR/backup/restore. Предварительная цель RPO для БД ≤15 минут, RTO крупной аварии ≤1 час; при обычном временном отказе БД новые acked события удерживаются в очереди до успешной обработки. При восстановлении БД из старого PITR могут потребоваться отдельный неизменяемый raw archive/replay и пересмотр RPO — очередь уже обработанных сообщений не защищает от такого сценария. |
-| Operations | Метрики, логи, алерты, runbooks, назначенные владельцы, схема on-call. |
-| Cost | Несколько тысяч USD/месяц; стоимость LLM API предположительно отдельно, иначе требуется пересмотр архитектуры и квот. |
+| Доступность | Предположительный SLO **99,9% для приёма событий в рабочее время клиентов**. Календарь и часовые пояса пока неизвестны. Для 176 часов/мес это около **10,6 мин** недоступности. |
+| Сохранность | Не подтверждать событие до надёжного помещения в очередь/журнал. При недоступной БД уже подтверждённые пачки сохраняются до восстановления либо окончания срока хранения очереди. Нулевой RPO на уровне региональной аварии отдельно не обещан. |
+| Семантика доставки | **At-least-once + идемпотентность** обработки, а не непроверяемое «exactly once» от агента до БД. |
+| Производительность | Приём не ждёт завершения AI-отчётов; измеряются p95/p99 задержки приёма и возраст сообщений в очереди. |
+| Масштаб | Пиковая синхронизация утром, догрузка после выходных и рост до B2C должны пройти нагрузочные испытания. |
+| Безопасность | TLS, шифрование хранения, tenant isolation, минимальные права, ротация ключей, отсутствие реальных неочищенных дампов в Dev/QA. |
+| Восстановление | Резервные копии вне исходной VM, журнал транзакций, проверки восстановления. **Рабочие гипотезы:** RTO ≤1 час, RPO БД ≤15 минут; после восстановления из старой копии возможна потеря уже обработанных сообщений без независимого архива событий. |
+| Эксплуатация | Централизованные логи, метрики, трассировка, алерты, runbooks, назначенные владельцы и понятная эскалация. |
+| Стоимость | Несколько тысяч долларов/мес; **допущение:** расходы внешнего LLM API учитываются отдельно. Если нет — квоты/экономика AI становятся P0. |
 
-## 3. Questions and explicit assumptions
+## 3. Открытые вопросы и явные допущения
 
-| Вопрос | Допущение | Что изменится при другом ответе |
+| Что следовало бы спросить | Наше допущение | Последствие противоположного ответа |
 |---|---|---|
-| Все 100 000 пользователей активны одновременно? | Нет; concurrency неизвестна. | Иначе 3 333+ запросов/сек и иной класс ресурсов. |
-| Сколько событий в batch и каков их размер? | Неизвестно; для грубой оценки 1 KiB/event. | Сильное влияние на сеть, очередь и storage. |
-| Можно ли модифицировать TempCore? | Да, но с сохранением on-prem версии. | Если нельзя — гарантированная изоляция ingestion и AI без отдельного proxy/sidecar сложнее. |
-| Нужен глобальный порядок событий? | Нет; в пределах агента восстанавливаем порядок по timestamp + sequence number. | Если строгий порядок обязателен, меняем queue partitions/FIFO. |
-| Требуется мгновенная готовность отчёта? | Нет; вечерняя пакетная обработка допустима. | Иначе нужна другая latency/capacity модель для AI. |
-| Какие ограничения по GDPR, residency, retention? | Хранение EU, минимизация полей, срок raw retention определяется продуктом и договорами. | Влияет на архитектуру хранения и стоимость. |
-| Входит ли inference в ~$4k/мес? | Нет, отдельно и с лимитом токенов. | Если да, вводим квоты на отчёты и пересчитываем unit economics до запуска. |
-| Можно ли запускать TempCore на Linux? | Неизвестно; A сохраняет Windows, B требует PoC. | Если Windows-only, B не удовлетворяет условию «без платных лицензий» без доработки кода. |
+| Все 100 000 пользователей одновременно работают? | Нет; точная доля активных неизвестна. | При полном concurrency входящий поток значительно выше средней оценки. |
+| Сколько событий и байт в одной пачке? | Неизвестно; для примера используем 1 КиБ на событие. | Смена расчётов сети, буфера, хранения и стоимости. |
+| Можно ли доработать TempCore? | Да, постепенно, сохраняя коробочную версию. | При неизменяемом монолите полная изоляция отказов недостижима без оговорок. |
+| Нужен ли общий строгий порядок? | Нет; порядок внутри агента восстанавливаем по timestamp и sequence. | При строгом порядке потребуются другие гарантии очереди и ограничения параллелизма. |
+| Отчёт должен быть готов мгновенно? | Нет; вечерний пакетный режим допустим. | Изменятся приоритеты AI latency и compute. |
+| Каковы GDPR, residency и сроки хранения? | Для примера — регион ЕС; сроки определяются договорами. | Влияет на архитектуру хранения и требования безопасности. |
+| Входят ли LLM-вызовы в бюджет ~4 тыс. USD? | Нет, отдельно, с лимитом токенов. | Если входят — сначала пересматриваем стоимость freemium и квоты. |
+| Может ли TempCore работать на Linux? | Не доказано. A сохраняет Windows, B требует PoC. | Windows-only зависимости могут сделать OSS-вариант невозможным без изменения приложения. |
 
-### Capacity: не путать events/s и HTTP RPS
+### Предварительная оценка нагрузки
 
-- Дано: **1 000 000 events/hour peak** ⇒ примерно **278 events/s** в среднем *в течение этого часа*.
-- Если все **100 000** агентов активны и делают запрос **раз в 30 сек**, получаем **3 333 requests/s**, независимо от размера batch.
-- Если все 100 000 синхронизируются за 10 секунд, короткий burst может достичь **10 000 requests/s**.
-- Эти цифры не обязательно противоречат друг другу: неизвестны concurrency, размер batch, частота пустых batch и профиль синхронизации.
-- При *условном* пиковом потоке 8 часов/день: 8 млн events/day × 1 KiB ≈ **7,6 GiB сырых событий/день**; за 90 таких дней ≈ **687 GiB raw**, **без** индексов, реплик, backup, overhead. Поэтому retention, сжатие и разделение hot/cold data — ключевые параметры бюджета.
+Из задания: **1 000 000 событий в час в пике**, то есть **≈278 событий/с в среднем в течение пикового часа**.
 
-**Capacity gate перед B2C:** измерить реальную частоту активных агентов, payload p50/p95, burst RPS, время обработки, DB queries per event; выполнить нагрузочные тесты буднего старта и «после выходных», а также chaos/failover tests. Не утверждаем сейчас количество серверов «по числу пользователей».
+Но 100 000 одновременно активных агентов, отправляющих пачку каждые 30 секунд, дают **≈3 333 HTTP-запроса/с** независимо от числа событий внутри пачки. При одновременной синхронизации за 10 секунд возникает кратковременная нагрузка **до 10 000 запросов/с**.
 
-## 4. System boundaries and logical architecture
+Это не доказанное противоречие: неизвестны доля одновременно активных агентов, размер пачки, пустые отправки и схема повторной синхронизации. **Events/s нельзя подменять HTTP RPS.**
 
-**Контекст:** desktop agents передают события, web users читают агрегаты, внешний LLM provider создаёт summaries, TeamCity выпускает артефакты. На уровне логической архитектуры ingestion, query UI и AI jobs должны быть изолированы по отказам и нагрузке.
+Если чисто условно в течение 8 часов поступает 1 млн событий/час, а одно событие занимает 1 КиБ, то за день выходит **≈7,6 ГиБ сырых данных**, за 90 таких дней — **≈687 ГиБ** *без индексов, реплик, резервных копий и служебных расходов*. Следовательно, retention и политика архивирования — прямой фактор бюджета.
 
-```mermaid
+**Входной критерий масштабирования:** измерить p50/p95 размер batch, active concurrency, burst RPS, число запросов к БД на одно событие, реальный рост хранилища; выполнить тесты утренней синхронизации, понедельничного backlog и отказов.
+
+## 4. Границы системы и потоки данных
+
+Внешние участники: desktop-агенты, пользователи веб-кабинета, внешний LLM API, TeamCity и оператор. Внутренние ответственности: приём, долговременная буферизация, обработка, чтение, AI job, БД и диагностика.
+
+~~~mermaid
 flowchart TD
-  A[Desktop Agents] -->|HTTPS: authenticated batches| L[Load Balancer / WAF]
-  U[Web Users] -->|HTTPS| L
-  L --> I[Ingestion API - stateless]
-  L --> W[Web API / TempCore - isolated workload]
-  I -->|Durable accepted batch| Q[(Durable Queue)]
-  Q --> E[Event Consumers - bounded DB concurrency]
-  E --> D[(MySQL: tenants, recent events, aggregates)]
-  W -->|Read path / per-tenant access| D
-  D --> R[AI Report Workers / Scheduler]
-  R -->|Bounded calls / quotas| X[External LLM API]
+  A["Desktop-агенты"] -->|HTTPS: пачки событий| L["Балансировщик / WAF"]
+  U["Пользователи веб-кабинета"] -->|HTTPS| L
+  L --> I["API приёма событий — без состояния"]
+  L --> W["Web API / TempCore — отдельно от ingestion"]
+  I -->|Подтверждённая долговременная запись| Q[("Надёжная очередь")]
+  Q --> E["Обработчики событий — ограниченный параллелизм"]
+  E --> D[("MySQL — tenants, события, агрегаты")]
+  W -->|Чтение с проверкой tenant| D
+  D --> R["Фоновая генерация AI-отчётов"]
+  R -->|Лимиты и квоты| X["Внешний LLM API"]
   R --> D
-  D -.-> B[(Backups / encrypted raw archive subject to retention)]
-  I -.-> O[Metrics, Logs, Traces, Alerts]
+  D -.-> B[("Резервные копии / архив с политикой хранения")]
+  I -.-> O["Метрики, логи, трассы, алерты"]
   E -.-> O
   W -.-> O
   R -.-> O
-```
+~~~
 
-**Ключевая оговорка:** исходный TempCore этого разделения не имеет. Нужна небольшая, но реальная доработка .NET: выделить ingest endpoint/adapter, отдельно запускать consumer и AI job, удалить общую точку блокирования всей системы. Не предлагается немедленная декомпозиция домена в десятки микросервисов.
+**Граница реализуемости:** в исходной системе всего один .NET Windows Service. Разделение на ingestion / web / jobs требует реальной доработки кода; само развертывание нескольких VM проблему не устранит. Не предлагаем полный микросервисный рефакторинг.
 
-### Write path (happy path)
+### Путь записи (happy path)
 
-1. Агент формирует `tenant_id`, `agent_id`, `batch_id`, `sequence`, набор событий; отправляет HTTPS batch. Учётные данные не позволяют подменять tenant.
-2. Ingestion валидирует авторизацию, лимит размера, per-tenant rate limit и формат; ставит batch в durable queue. **Только после успешной записи** отвечает 202 Accepted.
-3. Consumer получает batch at-least-once, проверяет дубли по уникальному `(tenant_id, agent_id, batch_id/event_id)` и записывает в MySQL в транзакции; удаляет из очереди только после успешного commit.
-4. Если MySQL недоступен — повторная обработка с backoff, сообщения остаются в очереди; ядовитые сообщения идут в DLQ и становятся объектом алерта и ручного разбирательства. Не обещаем сохранность после истечения срока хранения очереди.
-5. Если агент не получил ответ (timeout), он повторяет отправку с тем же `batch_id` и jitter; дубликат не создаёт вторую запись.
+1. Агент формирует идентификаторы tenant/agent/batch/event и последовательность событий; присылает пачку по HTTPS. Tenant определяется серверной авторизацией, а не доверяется переданному полю.
+2. Ingestion проверяет доступ, формат, размер и rate limits; сохраняет пачку в **durable queue**; только после успешной записи возвращает **202 Accepted**.
+3. Consumer получает запись, проверяет идемпотентность по составному ключу, атомарно фиксирует события в MySQL и только после commit подтверждает обработку сообщения.
+4. При недоступности MySQL сообщения остаются в очереди, применяются backoff/retry; некорректные сообщения поступают в DLQ и вызывают разбор. Обязателен контроль максимального срока хранения сообщений.
+5. Если агент не получил ответ, он повторяет отправку с тем же batch_id, используя задержку с jitter. Повтор не создаёт дубликатов данных.
 
-### Read path / AI path
+### Путь чтения и AI
 
-- Web API проверяет tenant/user access и читает **отдельно** от ingest путь записи: краткие агрегаты из MySQL; тяжёлые отчёты — из подготовленных результатов.
-- AI reports выполняются в очереди/воркере по расписанию с явными quota, max concurrency, timeout, retries и ограничением расхода токенов.
-- Сырые данные рабочего поведения пользователей минимизируются перед отправкой внешнему LLM. Допускается отложенная готовность отчёта, но не потеря ingestion.
+Web API проверяет права пользователя внутри tenant и читает подготовленные агрегаты, по возможности без тяжёлых операций по сырым событиям. AI-отчёты генерируются отдельно с лимитами параллельных запросов, таймаутами, квотами токенов и мониторингом стоимости. Перед передачей данных внешнему LLM требуется минимизация чувствительной информации.
 
-## 5. Incident review: Monday morning, MySQL connection pool exhaustion
+## 5. Разбор инцидента: понедельник, исчерпание подключений MySQL
 
-### Что подтверждено сценарием
+**Известно из задания:** после выходных один крупный клиент одномоментно синхронизировал накопленные события. Ресурса подключений MySQL не хватило, оба экземпляра TempCore зависли; одновременно пропали приём событий, веб-кабинет и отчёты. Инженер 40 минут разбирался через RDP без метрик; после перезапуска настоящую причину установили примерно через неделю.
 
-После выходных агенты крупного клиента одновременно выгрузили накопленные события. У MySQL исчерпался ресурс соединений; оба экземпляра TempCore зависли. Одновременно перестали работать **ingestion, web-кабинет и отчёты**. Диагностика по RDP заняла ~40 минут, метрик и централизованных логов не было; сервис перезапустили, причину установили примерно через неделю.
+**Чего мы не знаем:** закончились соединения на сервере MySQL (max_connections), клиентский пул ADO.NET или свободные соединения из-за долгих запросов/транзакций. Нет доказательства конкретной утечки, блокировок или неправильного размера пула.
 
-### Что **не** доказано, и это важно
+**Гипотетическая цепочка:** backlog выходных → синхронный всплеск → неконтролируемые DB writes/медленные запросы → ожидание подключений → исчерпание потоков TempCore → общий отказ функций → ручной restart.
 
-Неизвестно, что именно было исчерпано: клиентский connection pool, общий лимит MySQL `max_connections` либо очередь ожидания соединения; не установлены значения pool size, длительности запросов, блокировки/долгие транзакции или возможные leaks. **Root cause** — не просто «пул маленький». Понедельничный burst — триггер; отсутствие backpressure и разделения нагрузок — системный недостаток.
-
-### Вероятный failure chain
-
-`weekend backlog → simultaneous burst → uncontrolled concurrent DB writes / slow queries → connection saturation → TempCore threads wait → all endpoints degrade → manual restart, poor visibility`.
-
-### Prevent / Contain / Detect / Recover
-
-| Layer | Меры | Проверка |
+| Действие | Предложенная мера | Как проверить |
 |---|---|---|
-| Prevent | Очередь между приёмом и БД; ограничение числа consumer; лимиты batch, retries с exponential backoff+jitter; tenant fairness. | Burst-тест после выходных; контролируемое накопление очереди. |
-| Contain | Независимые ingest, web и AI workloads; DB timeouts, circuit breaker, rate limiting; отдельные бюджеты соединений. | При остановленной MySQL сохраняется приём в durable queue, web возвращает управляемую деградацию. |
-| Detect | `DB Threads_connected/max_connections`, активные/ожидающие соединения в .NET, slow query/lock time, pool acquire timeout, 5xx, ingest p95, queue age, DLQ count. | Алерт до исчерпания DB pool, dashboard и trace для конкретного batch. |
-| Recover | Runbook: остановить/снизить consumer concurrency, сохранить ingestion, устранить блокировки/долгие запросы, проверить очередь, replay, postmortem. | Успешный controlled failure drill и восстановление без потери acked событий. |
+| Предотвращать | Durable queue, ограниченный consumer parallelism, лимит batch, tenant fairness, exponential backoff+jitter. | Нагрузочный тест после выходных; очередь поглощает краткий всплеск. |
+| Локализовать | Независимые workloads, timeouts, circuit breaker, собственные бюджеты подключений, backpressure. | При отключении БД приём сохраняет работу, пока доступна очередь. |
+| Обнаруживать | max_connections/Threads_connected, ожидание connections в .NET, SQL slow query/lock time, 5xx, p95 ingestion, queue age, DLQ. | Алерт срабатывает до полной недоступности, инженер видит причину. |
+| Восстановить | Runbook: уменьшить параллелизм, сохранить ingestion, устранить блокировки, проверить backlog и replay, оформить postmortem. | Контролируемый тест восстановления без потери подтверждённых сообщений. |
 
-**Чего не делаю:** просто увеличивать `max_connections` или размер pool. Это способно отсрочить проблему и повысить расход памяти БД. Сначала измеряем суммарный budget соединений: `Σ(max_pool_per_instance × instance_count)` + reserved connections, и ограничиваем параллелизм воркеров исходя из реальной мощности БД.
+**Просто увеличивать max_connections нельзя считать устранением причины.** Сначала измеряем суммарный бюджет подключений: сумма (размер пула каждого экземпляра × число экземпляров) плюс резерв для административных подключений и сопутствующих задач. Затем сопоставляем это с возможностями MySQL и ограничиваем число consumers.
 
-**Важно про гарантии:** отказ MySQL не должен обрушивать intake, если сама queue доступна. А когда очередь/сеть недоступны, ingestion **не** возвращает ложный 202; агент хранит batch локально и повторяет позже.
+Если очередь недоступна, **ложный 202 не возвращаем**: агент хранит пачку локально и повторяет попытку позже. Если доступна очередь, но MySQL упала, новые подтверждённые сообщения должны ждать обработки, пока не истечёт ограничение хранения очереди.
 
-## 6. Two implementations for the same logical design
+## 6. Два варианта реализации
 
-### Option A — paid managed services (recommended for the six-month launch)
+### Вариант A — платные управляемые сервисы (предпочтительный)
 
-| Need | Concrete implementation | Why pay for it |
+| Потребность | Реализация | За что платим |
 |---|---|---|
-| Application runtime | 2 Windows EC2 instances across 2 AZ for legacy TempCore; separated .NET ingestion/worker processes, ALB; scale only after load tests | No risky immediate Linux rewrite; multi-instance failure tolerance |
-| Async buffer | Amazon SQS Standard + DLQ | Managed durability, elasticity, no RabbitMQ cluster to run; requires idempotency because of at-least-once delivery |
-| Database | Amazon RDS MySQL Multi-AZ instance, private subnets, backup/PITR | Managed failover, backups, reduced DBA burden (but not automatic query tuning or schema fixes) |
-| Secrets | Secrets Manager / IAM roles | No secrets in distributed `appsettings.json` or on test dumps |
-| Observability | CloudWatch initially (metrics, logs, alarms), structured app logs and traces | Fast to implement, no self-hosted monitoring stack to maintain |
-| Deploy | TeamCity → versioned artifact → automated deploy via SSM/CodeDeploy; blue/green or controlled rolling deployment, health probes and rollback | Stop RDP/manual configuration drift; preserve existing CI investment |
-| Storage | MySQL for queryable recent data; policy-driven archival to S3 after software support exists | Control cost at B2C scale; do not assume storage tiering works without code changes |
+| Исполнение | Windows EC2 в двух AZ для сохранения совместимости с TempCore; отдельные процессы ingestion/web/worker; ALB. | Нет срочного переписывания под Linux, два домена отказа. |
+| Очередь | Amazon SQS Standard + DLQ. | Управляемая надёжная очередь без собственного кластера RabbitMQ; учитываем дубликаты и неупорядоченность. |
+| База | Amazon RDS MySQL Multi-AZ, private subnets, backup/PITR. | Резервирование, восстановление и уменьшенная DBA-нагрузка (но не автоматическая оптимизация SQL). |
+| Секреты | Secrets Manager, IAM роли. | Исключаем пароли из копируемых appsettings.json. |
+| Наблюдаемость | CloudWatch, структурированные логи, метрики и алерты. | Быстрый старт без самостоятельного мониторинг-кластера. |
+| Поставка | TeamCity → версионированный артефакт → SSM/CodeDeploy; controlled rollout, health probes, rollback. | Убираем ручные RDP-деплои и расхождение конфигураций. |
+| Данные | MySQL для актуального чтения; S3 для архива только после необходимой доработки приложения. | Управляемая стоимость хранения в долгосрочной перспективе. |
 
-**Illustrative budget envelope only, NOT quoted AWS prices:** with a target cap of ~$4,000/month, allocate *up to* $900 app Windows compute; $1,200 RDS HA; $300 DB storage/backup; $350 queue/edge/egress; $350 logging/alerts; $400 non-prod; $500 contingency = **$4,000**. This is a spending allocation to be validated with actual region, peak hours, DB storage/IOPS, bandwidth, retention, and Windows licensing in the AWS Pricing Calculator. LLM API cost excluded by assumption. If sizing breaches the cap, cut raw retention/storage first and reduce scope; do not quietly remove HA/security.
+**Условный бюджетный конверт $4 000/мес, НЕ фактические цены AWS:** Windows compute — до $900; RDS HA — $1 200; DB storage и backups — $300; очередь/сеть/egress — $350; логи и алерты — $350; non-prod — $400; резерв — $500. Сумма **$4 000**. Необходим официальный расчёт по региону, IOPS, retention, фактической нагрузке и Windows-лицензиям. По принятому допущению LLM API оплачивается отдельно. Если не укладываемся — сначала пересматриваем сроки хранения/объём работ, но не удаляем незаметно требования безопасности.
 
-**Remaining risks:** refactoring effort, tenants crossing data boundaries, cloud lock-in, RDS MySQL query/connection issues, rising log/data/LLM expenses, queue retention expiry, single-region disaster recovery not covered by Multi-AZ.
+**Оставшиеся риски:** сложность изменений TempCore, межклиентский доступ, зависимости от облака, SQL-проблемы, рост логов/LLM/storage, истечение retention очереди, отсутствие межрегионального DR.
 
-### Option B — self-hosted, OSS-only, rented VMs (no managed services or paid licenses)
+### Вариант B — только OSS, на собственных/арендованных VM
 
-| Need | OSS implementation | Operational trade-off |
+| Потребность | Реализация | Чем платим |
 |---|---|---|
-| Runtime | Linux + .NET systemd, after Linux compatibility PoC; 2+ isolated application VMs | Potential blocker: existing Windows Service may depend on Windows APIs or commercial licenses |
-| Load balancing | HAProxy on redundant Linux VMs | HA VIP/failover depends on provider network; DNS-only failover adds outage duration |
-| Buffer | RabbitMQ 3-node quorum queues + DLQ/retry policy, if properly configured across failure domains | Quorum, disk pressure, upgrades, partition recovery and monitoring are ours to run |
-| Database | MySQL Community on dedicated Linux VMs; primary/replica + binlogs/PITR backups; controlled failover | Replication lag, split-brain prevention, recovery drills and tuning are ours |
-| CI/CD | Jenkins + Forgejo/Gitea or other audited OSS Git tooling, Ansible, OpenTofu | Replace licensed CI/ticketing components if truly OSS-only; maintain own runners and secrets |
-| Observability | Prometheus, Alertmanager, Grafana OSS, Loki | Storage/retention, upgrades and alerts all need owner and runbooks |
-| Secrets | OpenBao (or encrypted/centrally managed configuration with strict access), no hardcoded appsettings secrets | Key/unseal/backups and access policies need safe operations |
-| Backups | Encrypted off-host/other-failure-domain storage, automated snapshots/binlogs, scheduled restore tests | Backup infrastructure and regular restoration checks are internal responsibility |
+| Исполнение | Linux + .NET systemd, минимум две независимые VM **после PoC Linux-совместимости**. | Доработки приложения, патчи ОС, мониторинг. |
+| Балансировка | HAProxy на двух узлах. | Настройка HA/failover и зависимости от сети хостера. |
+| Очередь | RabbitMQ, 3 узла quorum queues, DLQ/retry. | Кворум, диски, сетевые разделения, обновления, эксплуатация. |
+| База | MySQL Community, primary/replica, binlogs/PITR, управляемое переключение. | Replication lag, split-brain prevention, резервные копии, тренировки restore. |
+| CI/CD | Jenkins + OSS Git (Forgejo/Gitea), Ansible и OpenTofu. | Поддержка runner, секретов, отказоустойчивости CI. |
+| Наблюдаемость | Prometheus + Alertmanager + Grafana OSS + Loki. | Диски, retention, версии и оповещения обслуживаем сами. |
+| Секреты | OpenBao или другой проверенный OSS-механизм. | Ключи, политика доступа, процедура recovery, доступность самого хранилища. |
+| Backups | Шифрованное хранение вне основной VM/домена отказа, проверка восстановлений. | Все операции, тесты и ответственность внутри компании. |
 
-**Economic distinction:** cheaper VM and zero licence spend do **not** make this equivalent to A. The company pays with engineering time, operational uncertainty and a larger on-call burden. Two sysadmins currently own machines but not product delivery; they cannot magically become MySQL/RabbitMQ/platform experts. If Linux PoC fails or independent failure domains are unavailable at the hoster, B is **not launch-ready** under the stated constraints. I would not choose B as default for a six-month launch with this team.
+**Критический блокер B:** .NET Windows Service может иметь Windows-only зависимости. Если PoC переноса на Linux не проходит, вариант «только OSS без платных лицензий» не готов к запуску в предложенные сроки. А два сисадмина, обслуживающие VM, не становятся автоматически DBA и инженерами эксплуатации RabbitMQ.
 
-## 7. Ownership, access rights and on-call — not a hiring plan
+**Смысл сравнения:** дешевле счёт за VM ≠ ниже полная стоимость владения. Платим инженерным временем, эксплуатационным риском и дополнительным on-call. Для шестимесячного hosted-запуска разумнее A.
 
-| Area | Responsible | Authority / escalation |
+## 7. Ответственность, права и дежурства
+
+| Область | Кто отвечает | Граница полномочий |
 |---|---|---|
-| Product code / tenant isolation / idempotency | .NET product team (named backend tech lead) | Owns business logic, batch contract and application migrations |
-| Platform, IaC, deploy, observability, SLO/runbooks | DevOps / platform owner | Defines pipeline, production access, alerting, capacity and standards |
-| MySQL schema/query and data correctness | Backend tech lead | Designs schema/migrations/slow-query fixes; changes reviewed together with platform owner |
-| DB availability/backups/restore | Platform owner A; sysadmins + platform owner B | Operational owner runs backups, restore drills, replication/failover; documented RTO/RPO |
-| Host OS/VM/network (especially B) | Two sysadmins | Host patching, storage and network; not sole owners of product incidents |
-| Deploy authorization | PR reviewed by code owner; QA acceptance; automated pipeline executes; release owner approves production | No routine RDP for deploy; privileged break-glass access logged and time-limited |
-| Business priorities and LLM quota | Product owner | Accepts trade-offs among uptime, report latency and unit economics |
-| Alert / incident | Rotating product service on-call as primary for application; platform owner as secondary for queue/DB/cloud; sysadmins for host failures | Nighttime page only for P0/P1 (data-loss risk, queue saturation/expiry, security and severe outage). Noncritical AI reports next business shift. Needs agreed rotation/coverage; no single person 24/7. |
+| Код TempCore, tenant isolation, идемпотентность | .NET product team + технический руководитель | Контракты, корректность данных, миграции приложения. |
+| Платформа, IaC, CI/CD, SLO, метрики | DevOps / platform owner | Стандарты инфраструктуры, доступ, поставка и runbooks. |
+| SQL-схемы и запросы | Backend lead совместно с platform owner | SQL-изменения проходят review и нагрузочную проверку. |
+| Доступность/backup/restore MySQL | Platform owner (A), совместно с sysadmins (B) | Проверяемые recovery-процедуры, эскалация и RPO/RTO. |
+| ОС, VM, сеть, базовые хосты | Два sysadmins | Хостовая инфраструктура; не становятся единственными владельцами продуктовых инцидентов. |
+| Релиз | Code owner + QA проверяют; автоматический pipeline выполняет; release owner разрешает production | Рутинного деплоя через RDP нет. Break-glass — ограниченный и аудируемый. |
+| Приоритеты и стоимость AI | Product owner | Компромисс между качеством отчётов, скоростью, квотами и стоимостью. |
+| On-call | Дежурный продуктовой команды — приложение; platform owner — очередь/БД/облако; sysadmins — хосты | Ночной вызов только при риске потери данных, безопасности или тяжёлом отказе; некритичные AI-отчёты — следующий рабочий период. |
 
-**Deployment rule:** non-peak rollout with backward-compatible DB migrations (expand/contract), canary/rolling health check, automated rollback for application code. DB rollback is not assumed to be safe after destructive migrations; use controlled reversible steps and backup tests. Dev/QA use synthetic or anonymized data; different secrets and access from production.
+**Релизное правило:** вне пиковых часов, canary/rolling, совместимые миграции БД по схеме expand/contract, автоматический откат кода. Откат разрушительной миграции схемы по умолчанию не гарантируется. Dev/QA получают синтетические или обезличенные данные; доступы и секреты production отделены.
 
-## 8. First three migration moves
+## 8. Первые три этапа миграции
 
-1. **Weeks 1–2: stop the immediate bleeding.** Rotate exposed DB/LLM secrets, remove unmasked customer dumps from Dev/QA, move backups off the same VM and **test restoration**. Add structured logs + DB/pool metrics + dashboards, reproduce the Monday failure, capture baseline and limit worst-case DB concurrency. Write the incident runbook and escalation owner.
-2. **Weeks 3–8: make releases and runtime reproducible.** Infra as Code + isolated environments + automated TeamCity deployment and rollback. Remove routine RDP. Establish readiness/liveness and controlled DB migration; route metrics/alerts; run basic load tests and game days. Begin PoC for thin ingestion adapter and separate processing roles.
-3. **Months 3–6: hosted B2B pilot, then scale gate.** Ingestion → durable queue → bounded idempotent consumers; isolate web/API and report workers, deploy across failure domains; run canary with a small number of tenants. Prove load/burst, tenant isolation, data retention, queue failover, backup restore, on-call. Only after passing acceptance criteria, gradually add hosted customers and plan 100k B2C growth.
+1. **Недели 1–2: немедленные риски.** Ротируем секреты, убираем необезличенные дампы с Dev/QA, выносим backup с исходной VM и тестируем restore. Добавляем DB/.NET метрики, воспроизводим понедельничный инцидент и документируем runbook. Назначаем владельца инцидента.
+2. **Недели 3–8: воспроизводимость и контроль релиза.** IaC, согласованные окружения, автоматизированный деплой из TeamCity с rollback. Устраняем ручной RDP, добавляем health checks и controlled DB migrations, метрики и алерты. Запускаем PoC выделения ingestion/worker.
+3. **Месяцы 3–6: hosted B2B pilot.** Выделяем ingestion → durable queue → ограниченные идемпотентные consumers; обособляем web и AI jobs. Запускаем небольшую группу арендаторов, испытываем нагрузку, tenant isolation, восстановление из резервных копий, очередь и on-call. После прохождения критериев постепенно расширяем аудиторию.
 
-**Do not migrate all 200 B2B customers at once.** Their existing installations keep running; changes must retain compatibility. Perform all production switches outside client peak hours unless they have been tested as zero-downtime.
+**Не переносим всех 200 B2B-клиентов разом.** Существующие коробочные инсталляции продолжают работать. Переключения проводим вне пикового времени, если не доказана безостановочная миграция.
 
-## 9. Acceptance tests / release gates
+## 9. Критерии приёмки
 
-- 1h sustained 1m events/h plus modeled Monday bursts: no lost acked events, p95 intake within agreed threshold; queue age drains back below target in a documented time; подтверждённые события не теряются в выбранном тесте временного отказа БД.
-- Kill a consumer, reboot an app VM, interrupt DB for 15–20 min: ingestion continues while queue retains capacity; after restore, replay completes and duplicates are not persisted.
-- Inject poison batch: retries limited, DLQ alarm fires, valid tenants are not blocked.
-- Test two tenants with overlapping IDs and hostile access patterns: no cross-tenant read/write; no production credentials/client dumps on nonprod.
-- Restore database to isolated environment from backup plus binlogs/PITR within agreed RTO/RPO; demonstrate dashboard, alert route and runbook to the responding engineer.
-- Deployment rehearsal: tagged build, one-click/reproducible deployment, zero/short planned outage, rollback of code, and separate controlled DB migration.
+- Нагрузка в течение часа: **1 млн событий/час**, плюс отдельные сценарии понедельничного всплеска и клиентских повторов. Не потеряны подтверждённые события в *проверяемых сценариях*; возраст очереди после пика снижается до согласованного порога.
+- Остановлен consumer, перезагружена app VM, MySQL недоступна 15–20 минут: приём работает, пока очередь способна сохранять сообщения; после восстановления нет дублированных записей.
+- Poison message: ограниченные retries, сообщение в DLQ, алерт; остальные tenants обслуживаются.
+- Два tenants с пересекающимися идентификаторами: отсутствуют чтение/запись чужих данных; секреты production и исходные клиентские дампы отсутствуют на non-prod.
+- Изолированное восстановление MySQL из backup + binlogs/PITR в пределах принятых RTO/RPO; алерт приходит назначенному инженеру и сопровождается runbook.
+- Репетиция поставки: привязанный к версии build, автоматический deployment, health probes, rollback приложения; миграция БД проверяется отдельно.
 
-## 10. Practical experience (CV-grounded examples)
+Точные пороги p95 latency, backlog drain, error budget и budget/tenant нужно определить по нагрузочному тесту; см. [SDD](specs/001-hosted-foundation/spec.md).
 
-> **IaC / provisioning.** In a previous project I built a modular multi-account AWS platform with reusable AWS CDK components. Creating new environments went from weeks to hours. That is why I prioritize repeatable infrastructure and pipelines over manual changes on production machines.
+## 10. Что я реально делал: подтверждённые примеры из CV
 
-> **FinOps.** I have reduced AWS infrastructure costs by up to 40% in one role and 50% in another. In this case I would avoid buying capacity based on the 100k user number alone: first measure batch sizes, active concurrency and retention, then choose the smallest topology that meets the SLO.
+> **Infrastructure as Code.** Я создавал multi-account AWS-инфраструктуру с повторно используемыми компонентами AWS CDK. Развёртывание нового окружения сократилось **с недель до часов**. Поэтому здесь ставлю воспроизводимый provisioning и CI/CD выше ручных операций на VM.
 
-> **Cross-team delivery.** I coordinated a five-engineer IaC task force. My approach here is to assign clear ownership across .NET, platform and sysadmins instead of making DevOps the only person who can deploy or investigate a failure.
+> **Оптимизация затрат.** В разных проектах я сокращал AWS-расходы **до 40% и до 50%**. Здесь не стал бы покупать серверы по показателю «100 000 пользователей»: сначала измерил бы активность, размер пачки и retention, затем подобрал минимальный вариант, выполняющий SLO.
 
-**Strongest area:** AWS infrastructure architecture, IaC and cost-aware platform automation. I would seek explicit support from .NET team owners for product-level refactoring and from security/privacy stakeholders for retention and data-minimization policy.
+> **Межкомандная поставка.** Я координировал IaC-группу из пяти инженеров. Поэтому отдельно описываю границы полномочий .NET-разработчиков, платформы и системных администраторов, чтобы DevOps не оказался единственным человеком, способным выполнить релиз или разобраться с аварией.
 
-## 11. Deliberately out of scope (and why)
+**Самая сильная область:** AWS-архитектура, IaC, автоматизация платформы с учётом бюджета. Для изменения кода TempCore потребуется участие .NET-команд; для retention и минимизации данных — бизнес-владелец и ответственные за privacy.
 
-- No wholesale microservices rewrite, Kubernetes migration or event-sourcing platform: no evidence that these are needed for the hosted B2B pilot, and they jeopardize six-month delivery.
-- No premature MySQL sharding / replacement: first establish access patterns, backlog and storage growth, index/query tuning and retention.
-- No custom LLM hosting: external API already exists; first add token quotas, batching, caching where semantically safe and cost visibility.
-- No full B2C payments/marketing/subscriptions architecture: a separate product stream after reliable hosted ingestion.
-- No claims of zero downtime or zero data loss under *all* regional disasters without a budgeted cross-region DR plan.
+## 11. Что сознательно не проектируем
 
-## 12. Recommendation and interview walkthrough
+- Полный переход к микросервисам, Kafka/event-sourcing и Kubernetes ради самого факта их применения: необходимость не доказана, сроки ограничены.
+- Замена/шардирование MySQL до анализа запросов, индексов и фактического роста данных.
+- Собственный LLM hosting при существующем внешнем API: сначала квоты и прозрачная стоимость.
+- Полный биллинг и маркетинг B2C: следующий продуктовый этап.
+- Обещания нулевого простоя/нулевых потерь при региональной катастрофе без оплаченного межрегионального DR.
 
-**Choose A for first hosted release.** It buys time and operational safety while the .NET teams repair the real architectural coupling. The most important changes are not ALB/RDS themselves: it is **durable acknowledgement, bounded asynchronous ingestion, an independent web/read path, observable failure modes, controlled deploy and clear ownership**. B can work if the team proves Linux compatibility and demonstrates operating competence for MySQL/RabbitMQ/monitoring, but is a larger risk in this context.
+## 12. Итог и структура защиты на собеседовании
 
-**5–10 minute presentation:**
+**Выбираю A для первого hosted-релиза.** Он снижает эксплуатационные риски, пока команда устраняет реальное сцепление функций TempCore. Главное улучшение — не названия сервисов, а **надёжное подтверждение событий, управляемая асинхронная обработка, изоляция чтения и AI, наблюдаемость, проверяемое восстановление и понятные владельцы**.
 
-1. Problem and goal (1 min): from single-customer on-prem to company-wide production; the Monday incident becomes everyone’s outage.
-2. Assumptions/load (1 min): 278 events/s is not 278 RPS; validate batching, concurrency, storage and peaks.
-3. Architecture/incident (3 min): separate intake from DB, queue, idempotent bounded consumers, separate AI jobs and web traffic, metrics/alerts/rollback.
-4. A vs B (2 min): managed buys reduced operations; OSS consumes team capacity; Windows compatibility is a constraint.
-5. Migration and honesty (1–2 min): immediate security/backup/metrics, then CI/CD, then canary pilot. Name out-of-scope issues and risks openly.
+План выступления на 5–10 минут:
+1. **Проблема (1 мин):** от отдельных on-prem-инсталляций к общему production; понедельничный инцидент становится проблемой всех клиентов.
+2. **Допущения/цифры (1 мин):** 278 events/s ≠ 278 HTTP RPS; нужны concurrency, batch size, retention.
+3. **Архитектура/инцидент (3 мин):** ingress, durable queue, ограниченные consumers, идемпотентность, раздельные workloads, алерты/rollback.
+4. **A против B (2 мин):** managed снимает часть операционных задач; OSS расходует время команды; Windows-совместимость — ограничение.
+5. **Первые шаги и слабости (1–2 мин):** security/backup/monitoring → CI/CD → ограниченный pilot; явно называем риски и границы.
 
-**Prepared answers if assumptions change:**
-
-- **If budget includes LLM:** quotas and cheaper reports become P0; freemium product economics constrain architecture before B2C launch.
-- **If all 100k synchronize concurrently:** stress envelope changes to ~3333 RPS baseline (possibly ~10k burst), and capacity has to be empirically proven; queuing is still useful but does not make ingestion ingress infinite.
-- **If TempCore cannot be changed:** do not promise full blast-radius isolation. Pilot requires extracting a compatible ingestion adapter or accepting explicit reduced-SLO risk until code changes ship.
-- **If zero event loss includes regional outage:** Multi-AZ alone is insufficient; discuss multi-region buffering/client-local offline queue, much higher price and recovery complexity.
+При изменении вводных:
+- **LLM внутри бюджета:** лимиты и экономика отчётов становятся P0.
+- **Все 100 000 одновременно активны:** нагрузочный сценарий ≥3 333 RPS, возможно 10 000 в burst; очередь не делает ingress бесконечно масштабируемым.
+- **TempCore нельзя менять:** нельзя честно обещать полную изоляцию отказов; требуется совместимый ingestion-adapter либо открытое снижение SLO.
+- **Строгий zero-loss включая региональный отказ:** нужны отдельный журнал/архив, DR между регионами или подтверждённый локальный буфер агента, что меняет стоимость и сложность.
 
 ---
 
-**Technology checks** (outside fictional source):
+## Связанные документы для Spec-Driven Development
 
-- Amazon SQS Standard: https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html — at-least-once, duplicates, best-effort order.
-- Amazon RDS MySQL Multi-AZ: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html — managed standby/failover, not application-level consistency.
-- AWS Systems Manager Run Command: https://docs.aws.amazon.com/systems-manager/latest/userguide/run-command.html — remote Windows automation alternative to RDP.
-- Microsoft .NET Worker Services: https://learn.microsoft.com/en-us/dotnet/core/extensions/workers — runtime choices require testing application-specific dependencies.
+- [PRD-01: hosted B2B и надёжный приём событий](docs/prd/01-hosted-b2b.md)
+- [PRD-02: эксплуатационная готовность и релизы](docs/prd/02-production-readiness.md)
+- [Спецификация SDD](specs/001-hosted-foundation/spec.md)
+- [Технический план](specs/001-hosted-foundation/plan.md)
+- [Проверяемые задачи](specs/001-hosted-foundation/tasks.md)
+- [Реестр вопросов и допущений](docs/QUESTIONS.md)
+- [Единый словарь](docs/GLOSSARY.md)
+- [ADR-0001: выбор платформы](docs/adr/0001-managed-vs-oss.md)
+
+**Справка для проверки технологий:** [SQS Standard](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues.html), [RDS Multi-AZ](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html), [AWS Systems Manager](https://docs.aws.amazon.com/systems-manager/latest/userguide/run-command.html), [.NET Worker Services](https://learn.microsoft.com/en-us/dotnet/core/extensions/workers).
