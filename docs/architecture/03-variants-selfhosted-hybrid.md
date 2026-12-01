@@ -12,7 +12,7 @@
 
 ### Логическая deployment-схема
 
-~~~mermaid
+```mermaid
 flowchart TB
   AG["Desktop-агенты / веб-пользователи"] --> FW["Firewall / WAF при наличии OSS решения"]
   subgraph OFFICE["On-prem / собственные или арендованные VM — Linux после PoC"]
@@ -45,7 +45,7 @@ flowchart TB
   DB2 -.-> BK
   PROD -.-> OBS
   CI -.-> PROD
-~~~
+```
 
 **Важно:** линии схемы концептуальны; RabbitMQ quorum и MySQL Group Replication используют собственные кворумные протоколы. Нельзя считать, что одна VM или один хостер автоматически дают независимые fault domains. Минимальный HA подразумевает разные физические хосты, диски, сетевые пути и подтверждённый failover виртуального IP или DNS, иначе HAProxy-2 ничего не гарантирует.
 
@@ -88,7 +88,7 @@ flowchart TB
 
 ### AWS diagram — общий multi-account deployment
 
-~~~mermaid
+```mermaid
 flowchart LR
   USER["Агенты / клиенты\nИнтернет"] --> DNS["DNS / TLS"]
   subgraph DC["Собственная инфраструктура компании"]
@@ -142,13 +142,13 @@ flowchart LR
   PR -.-> LOG
   ST -.-> LOG
   NET -.-> LOG
-~~~
+```
 
 **Точность схемы:** internet-facing ALB не находится в private subnet; он расположен в public subnets двух AZ. EC2 и RDS в private subnets. Staging VPC подключена к TGW через attachment и разрешённые маршруты. VPN не получает доступ к production автоматически. IAM/SSM-путь управления production не требует сетевого peering c офисом. Межаккаунтный доступ развёртывания — STS assume role, не постоянные AWS access keys.
 
 ### AWS diagram — Production VPC по зонам отказа
 
-~~~mermaid
+```mermaid
 flowchart TB
   CL["Интернет: desktop agents / web users"] --> ALB["Application Load Balancer\npublic subnet AZ-a + AZ-b"]
   subgraph PVPC["Production VPC / account — EU"]
@@ -180,7 +180,7 @@ flowchart TB
   ALB --> A2
   ALB --> W1
   ALB --> W2
-~~~
+```
 
 **Про схему:** ALB направляет отдельные пути/домены на ingress и web target groups; если нельзя выделить процессы из TempCore, **2 ASG не считаются реализованными**. Staging может начать с одного экземпляра Windows и RDS Single-AZ ради бюджета, но должен иметь отдельные HA-like fault tests в production-like тестовом профиле. Учет RDS Multi-AZ standby как производительной read replica — ошибка.
 
@@ -192,16 +192,16 @@ flowchart TB
 
 ### DFD: изменение границы доверия при гибридном пути
 
-~~~mermaid
+```mermaid
 flowchart LR
   DEV["On-prem Dev/QA\nсинтетика"] -->|"Site-to-Site VPN через Network account"| ST["AWS Staging\nsanitized fixtures"]
   CICD["TeamCity release"] -->|"Short-lived STS + approval"| PROD["AWS Production\nдругой account"]
   EXT["Desktop agents через Internet"] -->|"TLS + tenant auth"| PROD
   PROD -->|"CloudTrail / security audit"| LOG["Log Archive account"]
   PROD -->|"Минимизированные данные"| LLM["Внешний LLM"]
-  ST -.-x|"Нет прямого DB access"| PROD
-  DEV -.-x|"Нет VPN маршрута в production"| PROD
-~~~
+  ST -.->|"Доступ к prod DB ЗАПРЕЩЁН политиками"| PROD
+  DEV -.->|"VPN-маршрута в prod НЕТ"| PROD
+```
 
 Технически стрелки с запретом — **политика и целевое правило** (IAM, маршруты, security groups, SCP), не просто обещание на рисунке.
 
