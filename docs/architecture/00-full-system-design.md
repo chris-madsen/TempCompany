@@ -294,6 +294,18 @@ flowchart TD
 - Полный биллинг и маркетинг B2C: следующий продуктовый этап.
 - Обещания нулевого простоя/нулевых потерь при региональной катастрофе без оплаченного межрегионального DR.
 
+## Приложение: client diagnostics, distributed tracing и GenAI observability
+
+**Новый предложенный слой, отсутствующий в исходных данных задания:** desktop agent остаётся time-tracking клиентом, а **серверный** AI Reports вызывает LLM. Поэтому не следует изображать reasoning/tool traces локального AI-агента, которого в PDF нет.
+
+- Activity data: окна/URL/тайминги → бизнес-канал с долговременным ACK и MySQL.
+- Client technical diagnostics: sync latency/errors, local pending batches, version и update problems → отдельно через authenticated diagnostics API и приватный Collector; PII allowlist, sampling, retention.
+- Distributed tracing: W3C trace context от клиентской sync-попытки, далее ingress/SQS consumer/SQL с span links, stable batch_id и без доверия к пользовательскому traceparent как к identity.
+- GenAI server telemetry: model, template, latency, errors, retries, token usage, report costs и readiness; **не сохранять сырые prompts/outputs по умолчанию**.
+- **Стадии:** S0 существующие on-prem логи; S1 контракт/PoC; S2 Staging и синтетические traces; S3 минимальный B2B pilot; S4 cohorts/evals; S5 sampling+scale+FinOps. Отказ diagnostics не влияет на бизнес-ACK.
+
+**Полный документ с DFD и разными топологиями S0–S5:** [OBS-CLIENT-001](12-client-and-ai-observability.md). **SDD:** [TC-029—TC-032](../../specs/001-hosted-foundation/spec.md). **Stage inventory:** [ARCH-STAGES](11-stage-aware-architecture.md).
+
 ## 12. Итог и структура защиты на собеседовании
 
 **Выбираю B — Hybrid AWS для первого hosted-релиза.** Он снижает эксплуатационные риски, пока команда устраняет реальное сцепление функций TempCore. Главное улучшение — не названия сервисов, а **надёжное подтверждение событий, управляемая асинхронная обработка, изоляция чтения и AI, наблюдаемость, проверяемое восстановление и понятные владельцы**.
