@@ -67,7 +67,7 @@
 | TC-027 | DB schema совместима с N−1/N: EXPAND/MIGRATE/SWITCH/CONTRACT и отдельные destructive-gates | [Migrations](../architecture/09-github-actions-and-db-migrations.md) |
 | TC-028 | Полная матрица Golden Signals по ingestion/web/queue/Redis/AI/VPN плюс SLO burn alerts | [Observability](../architecture/05-observability-autoscaling.md) |
 
-**Маркировка вариантов по просьбе кандидата:** A=Self-hosted OSS; B=Hybrid AWS. В оригинальном тестовом PDF A=managed, B=OSS; при сдаче маркировку нужно вернуть.
+**Маркировка PDF (единая для активных документов):** A = paid services, включая **A1 paid Self-hosted OSS** и **A2 paid Hybrid AWS**; B = strict OSS без платных лицензий/managed-сервисов и с собственным OSS inference. [ARCH-OPTIONS](../architecture/13-paid-options-and-oss-economics.md).
 
 ## 5. Порядок устранения рисков
 
