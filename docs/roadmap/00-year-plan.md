@@ -6,6 +6,14 @@
 
 > **Главный принцип приоритизации:** реализация 12-месячного roadmap НЕ должна подменять ответ на короткое тестовое (45–90 мин). Для интервью читать [короткий README](../../README.md), [инцидент](../architecture/01-incident-remediation.md), [схемы A/B](../architecture/03-variants-selfhosted-hybrid.md) и первые три этапа. Остальное — расширение, а не обязательный объём задания.
 
+## Архитектурный baseline после двух независимых design reviews
+
+**Первым читать:** [ARCH-STAGES — отдельная архитектура на стадиях S0–S5](../architecture/11-stage-aware-architecture.md). Это **источник истины о том, какие AWS/on-prem ресурсы реально предусмотрены на каждом этапе**. Конечная production-диаграмма из A/B документа относится лишь к S3+, не к S0/S1. [AWS review findings](../reviews/2026-12-01-aws-well-architected-design-pass.md) и [BMAD 16-section findings](../reviews/2026-12-01-bmad-infrastructure-checklist-pass.md) фиксируют причины изменений.
+
+**Неизменные приоритеты:** S0=исправление security/backup/MySQL на **четырёх существующих VM без AWS**, S1=minimal landing zone + GHA OIDC **без production ресурсов**, S2=AWS **staging single-AZ** с Redis/SQS/RDS и **Entra SAML Client VPN напрямую в staging VPC**, S3=isolated AWS production **2 AZ** c RDS/Redis HA и ограниченным B2B rollout, S4=B2C beta quotas/unit-economics, S5=только измеренное масштабирование, возможные cells по отдельному ADR. **TGW, отдельный Network/Tooling account и Site-to-Site VPN не являются обязательным S1 расходом.**
+
+**Обозначения:** внутреннее A=Self-hosted OSS, B=Hybrid AWS, но в исходном PDF **A=managed, B=OSS**; для интервью используем маркировку PDF. Redis в обоих вариантах является проектным требованием, но появляется только в S2+ (не в исходных VM). Cloud deployments — GitHub Actions OIDC, исходные on-prem — TeamCity. Рассчитанная цена S3 требует новой котировки: **$4,099 с резервом** ранее включала ненужный ранний TGW/Site-to-Site и не покрывала все WAF/LLM/security затраты. [Stage FinOps](../finops/2026-12-cost-model.md).
+
 ## 1. Карта стадий
 
 | Стадия | Время | Цель и главный результат | Gate / что открывает следующую стадию |
