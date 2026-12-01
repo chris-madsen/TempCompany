@@ -2,72 +2,74 @@
 
 **Статус:** проект инфраструктуры. Не создаёт реальные AWS resources. **Основание:** [гибридная архитектура](03-variants-selfhosted-hybrid.md), [SDD](../../specs/001-hosted-foundation/spec.md). **Регион расчёта:** пример EU Frankfurt (eu-central-1); residency требуется согласовать.
 
-## 1. Предлагаемая AWS Organization
+## 1. AWS Organizations — account lifecycle по стадиям
 
-**Не путать отделение VPN с выделенным аккаунтом приложения:** аккаунт Network/VPN — владелец сетевого периметра; Prod и Stage — владельцы своих ресурсов и данных. Аккаунты AWS сами по себе не требуют отдельной подписки, но находящиеся внутри ресурсы, журналы и контроль безопасности оплачиваются.
+**Source of truth:** [ARCH-STAGES](11-stage-aware-architecture.md) описывает реальный момент появления каждой среды. Конечная multi-account топология **не создаётся целиком на S1**. Аккаунты AWS сами по себе не имеют subscription fee, но CloudTrail/Security/Config/VPN/TGW, logs и workload billed; семь пустых аккаунтов не равны семи работающим средам.
 
-| OU / аккаунт | Назначение | Почему отдельно |
-| --- | --- | --- |
-| Management / Billing | AWS Organizations, consolidated billing, SCP, IAM Identity Center; **без рабочих нагрузок** | Защищаем административный control plane |
-| Security / Audit | Security Hub/GuardDuty (по бюджету), агрегаторы, доступ аудиторов | Security team может расследовать без prod-admin |
-| Log Archive | Org-wide CloudTrail/Config и S3 audit logs с защитой удаления | Логи отделены от атакуемого workload |
-| Network / VPN | **AWS Client VPN + Microsoft Entra ID SAML** для инженеров, TGW/RAM, при необходимости отдельный Site-to-Site IPsec для офисных VM | SAML авторизует людей, IPsec — сетевые устройства; только Staging CIDR |
-| Tooling / Infrastructure | CI runners (при необходимости), артефакты, реестр IaC и bootstrap роли | Pipeline не живёт в prod, short-lived cross-account deployment |
-| Staging | Своя VPC, EC2 TempCore, SQS, RDS Single-AZ, **ElastiCache Redis OSS single-node** | Сохраняет независимость от production |
-| Production | Своя VPC, ALB, ASG ingestion/web, SQS, RDS Multi-AZ, **ElastiCache Redis OSS Multi-AZ**, backups и alarms | Основная изоляция клиентских данных и SLO |
-| Sandbox (опционально) | Одноразовые лабораторные эксперименты с budget cap | Не давать инженерам админить prod ради PoC |
-| DR/Backup account (в будущем) | Cross-account copies и ограничения удаления | При строгом RPO/RTO и защите от ransomware |
+| Аккаунт | S0 | S1 foundation | S2 staging | S3 pilot | S4/S5 B2C |
+| --- | --- | --- | --- | --- | --- |
+| Management/Billing/Organizations | Нет | **Создать**, Identity Center, бюджет, SCP и MFA | Используется без workload | Продолжается | Продолжается |
+| Security/Audit | Нет | Минимальный baseline/GuardDuty delegated admin по cost plan | Stage findings | Prod findings + owner | Усилить compliance по риску |
+| Log Archive | Нет | Org CloudTrail management audit, S3 protected retention | Stage logs | Prod/audit lifecycle | Объём/стоимость мониторить |
+| Staging | Нет | **Создать пустой/bootstrapped** | **VPC + Client VPN (Entra SAML), EC2, RDS Single-AZ, SQS, Redis single-node** | Отдельный не-prod workload | Dev/QA/GHA continuous testing |
+| Production | Нет | Опционально **пустой account** без ресурсов | Не обязателен/пустой | **Создать отдельный Prod VPC**: 2AZ EC2 ASG, RDS Multi-AZ, Redis HA, SQS, ALB/WAF | Растёт только по нагрузке |
+| Network/VPN | Нет | **Не обязателен** | **Не обязателен** (Client VPN в staging account) | Не обязателен | Создать только если multi-VPC/TGW transit реально нужен |
+| Tooling/Infrastructure | Нет | **Не обязателен** (GHA OIDC SaaS вне AWS) | Не обязателен | Не обязателен | Если нужны собственные runners/артефакты/central delivery |
+| DR/Backup | Нет | Не обязателен | PoC резервирования | Только если RPO/recovery demands | По угрозной модели и cost approval |
 
-**Для пилота:** семь основных аккаунтов (management, security, log-archive, network, tooling, staging, production). Если overhead контроля слишком велик, функции security tooling можно уменьшить на первом этапе, но **не объединять Staging и Prod, Prod и Log Archive**. Root MFA, централизованный IdC, break-glass и организационные SCP — до первого клиента. Структура согласуется с AWS Security Reference Architecture: [dedicated accounts](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture/dedicated-accounts.html).
+**Identity trust model:** AWS IAM Identity Center + Entra ID для управления людьми; GitHub Actions OIDC (временные STS роли, отдельные environment policies) для облачных релизов. **AWS Client VPN Entra SAML** отдельно для инженеров и только до Staging subnet. Это три разные аутентификационные цепочки. Production администрируется через федерацию/SSM, **не через VPN**.
 
-### Диаграмма аккаунтов и доверия
+### S1 → S2 — AWS organizational baseline и staging, без TGW
 
 ```mermaid
 flowchart TB
-  MG["Management / Billing\nOrganizations, SCP, Identity Center"]
-  subgraph SOU["Security OU"]
-    SEC["Security / Audit account\nSecurity tooling & read-only findings"]
-    LOG["Log Archive account\nCloudTrail, Config, immutable-ish S3 policy"]
-  end
-  subgraph IOU["Infrastructure OU"]
-    N["Network / VPN account\nClient VPN Entra SAML, TGW, optional IPsec"]
-    T["Tooling / Infra account\nCI orchestration / artifact and deploy roles"]
-  end
-  subgraph WOU["Workloads OU"]
-    ST["Staging account\nVPC, EC2, RDS single-AZ, SQS, Redis"]
-    PR["Production account\nVPC 2 AZ, ASG, RDS Multi-AZ, SQS, Redis"]
-  end
-  DC["On-prem Dev / QA / Demo\nTeamCity (local builds), network edge"]
-  GH["GitHub Actions cloud CI/CD\nOIDC + Environments"]
-  ENGINEER["Инженер"] -->|"Entra SAML + MFA"| N
-  MG --> SOU
-  MG --> IOU
-  MG --> WOU
-  DC <-->|"IPsec 2 tunnels"| N
-  N -->|"TGW: only staging route table"| ST
-  GH -->|"OIDC / STS, stage role"| ST
-  GH -->|"OIDC / STS, prod role + approval"| PR
-  T -->|"IaC trust role"| ST
-  T -->|"AssumeRole, approval gate"| PR
-  ST -.->|"Org-wide audit events"| LOG
-  PR -.->|"Org-wide audit events"| LOG
-  N -.->|"Audit"| LOG
-  SEC -.->|"Findings / compliance"| PR
+  DEV["On-prem Dev/QA + TeamCity"] --> GH["GitHub Actions OIDC release"]
+  MG["Management/Billing account"] --> SEC["Security/Audit"]
+  MG --> LOG["Log Archive"]
+  MG --> ST["Staging account"]
+  GH -->|"STS scoped staging role"| ST
+  ENG["Инженер"] --> IDP["Entra SAML + MFA"]
+  IDP -.->|"S2 only"| VPN["Staging account: AWS Client VPN"]
+  VPN -.->|"direct target VPC subnets"| ST
+  ST -.->|"audit logs"| LOG
 ```
 
-### VPN/Transit Gateway: важный маршрутный нюанс
+**Что не входит в baseline S1:** действующий Client VPN, TGW/RAM, Site-to-Site VPN, public Prod ALB, RDS и Redis HA. Staging по частям появляется только на **S2** после successful S1 gates.
 
-**Точный вариант доступа:** инженер проходит SAML 2.0 через Microsoft Entra ID в AWS Client VPN (Endpoint и IAM SAML provider в Network account). Client VPN подключается к TGW и имеет authorization rules только для staging; production без маршрута. Отдельный Site-to-Site VPN нужен **только** для постоянной офисной межсетевой связи и использует IPsec PSK/сертификаты — **SAML к Site-to-Site не применим**. [Подробности](08-identity-and-vpn.md).
+### S3 — production isolation
 
-**Почему нельзя просто создать VPN account и сделать VPC peering:** VPC peering **нетранзитивен**. VPN → Network VPC → peering → Stage VPC не становится допустимым маршрутом автоматически. Поэтому используем AWS Client VPN ↔ TGW (при необходимости отдельно Site-to-Site IPsec ↔ TGW) и TGW VPC attachment в Staging через AWS RAM. В route tables/SG разрешены только известные офисные CIDR и staging-подсети. Трафик staging→prod через TGW **не включаем**; production не присоединяется к TGW по умолчанию.
+```mermaid
+flowchart LR
+  USER["B2B agents / users"] --> E["Cloudflare WAF or AWS WAF"]
+  E --> ALB["Prod account: ALB + 2 AZ"]
+  ALB --> APP["Private Windows EC2 ASG"]
+  APP --> SQS[("SQS + DLQ")]
+  SQS --> CON["Bounded consumers"]
+  CON --> RDS[("RDS MySQL Multi-AZ")]
+  APP --> CACHE[("ElastiCache Redis OSS Multi-AZ")]
+  CACHE -.->|"guarded fallback"| RDS
+  GH["GitHub Actions"] -->|"OIDC assumeProdRole + approval"| APP
+  IDM["Identity Center"] -->|"controlled SSM"| APP
+  APP -.->|"audit"| LOG["Log Archive account"]
+  VPN["Client VPN - Staging account"] --> ST["Staging VPC only"]
+  ST -.->|"no route to Prod"| BLOCK["Network segregation / deny"]
+```
 
-- **Управление production:** federated Identity Center / IAM roles + SSM, с аудитом; без inbound RDP/SSH из VPN.
-- **Тоннели VPN:** AWS предоставляет пару тоннелей для одного connection, но это не устраняет единичную точку отказа офисного устройства. Два физических edge — отдельное улучшение.
-- **Секреты и клиентские данные:** не пересылаются из prod в on-prem Dev/QA. В staging используются fixtures или обезличенные данные.
-- **Трафик из приватных AWS subnets:** через NAT для нужного доступа к внешнему LLM/API; для AWS service calls рассмотреть VPC endpoints. Конкретный баланс цены NAT/endpoint — в FinOps.
-- **Угрозы:** скомпрометированный офисный VPN не должен автоматически получить reachability до Prod.
+**Security posture:** Prod/Staging network paths and IAM different; CloudTrail logs in separate account, GuardDuty delegated admin, scoped IAM and break-glass approved. **Не соединять Prod VPC с staging VPN через Transit Gateway по умолчанию**. Организационный Security Reference Architecture — ориентир, но фактическое количество аккаунтов определяется workload и blast radius.
+
+### Когда всё-таки нужен Network/TGW?
+
+- **S2:** AWS Client VPN direct staging subnet association, IAM SAML provider в Staging account. Site-to-Site IPsec *не нужен*, если Dev/QA не делают private host-to-host connections в staging.
+- **S3:** Prod не имеет маршрутов из Client VPN/stage. Backend deploy GHA OIDC/SSM не требует VPN.
+- **S4/S5:** только при 2+ приватных сетях, hard requirement on-prem routing или shared services бизнес-обосновании выделить Network account, AWS Transit Gateway + RAM, optional Site-to-Site VPN. VPC peering нетранзитивен; direct VGW Site-to-Site достаточен для одного VPC. Цена TGW attachment-hours/GB, Client VPN connection-hours/endpoint-hours учитывается отдельно.
+- **Минимальные правила:** SG/route/authorization controls, no public RDP, IAM permissions independent of network path, production DB/Redis deny to VPN clients, SAML metadata/certificate lifecycle, incident test on IdP/VPN outage.
+
+[Отдельный проект VPN + Entra](08-identity-and-vpn.md). [Stage-specific deployment diagrams](11-stage-aware-architecture.md). [AWS official Client VPN target networks](https://docs.aws.amazon.com/vpn/latest/clientvpn-admin/cvpn-working-target-associate.html).
 
 ## 2. Версионные Terraform modules
+
+**Stage dependency:** S1 bootstrap/org+state+OIDC → S2 stage VPC/ClientVPN/Redis/SQS/RDS/EC2 → S3 Prod VPC/Redis HA/RDS MultiAZ/ASG → S4/S5 optimization. Пример дерева ниже — **допустимые модули**, не приказ разворачивать все сразу. Redis включён в обе новые среды S2+; сетевые модули TGW условны.
+
 
 Рекомендация: **Terraform для ресурсных модулей, Terragrunt для состава окружений**, не копировать стеки VPC/RDS между stage/prod. Наша единица изменений — узкий root module и отдельный state. Один гигантский Terraform state для всей AWS Organization опасен по blast radius.
 
@@ -100,7 +102,7 @@ infra/
 │       └── observability/
 ├── live/
 │   ├── root.hcl                         # общие provider/version/remote-state policies
-│   ├── network/
+│   ├── network/ # optional S4/S5 only
 │   │   └── eu-central-1/{client-vpn-entra,tgw,optional-site-to-site}/terragrunt.hcl
 │   ├── audit/
 │   │   └── eu-central-1/{cloudtrail,logs}/terragrunt.hcl
