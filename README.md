@@ -1,7 +1,7 @@
 # TempCompany — System Design / DevOps: архитектура и годовой roadmap
 
 **Тестовое задание Brokeree (вымышленный сценарий).** Архитектурное предложение, а не описание реально работающей инфраструктуры. Дата: **1 декабря 2026 г.**  
-**Главный архитектурный документ:** [Полный System Design — требования, варианты A/B, диаграммы, эксплуатация и миграция](docs/architecture/00-full-system-design.md).  
+**Главный архитектурный документ:** [Полный System Design](docs/architecture/00-full-system-design.md). **Дизайн по стадиям:** [ARCH-STAGES S0–S5 — отдельные AWS/on-prem топологии, схемы, ограничения и gates](docs/architecture/11-stage-aware-architecture.md).  
 **План реализации:** [Roadmap на 12 месяцев — стадии, зависимости, владельцы и gates](docs/roadmap/00-year-plan.md).  
 **Приоритет на собеседовании (5–10 минут):** проблема → инцидент и безопасность → A/B → первые шаги → риски.
 
@@ -31,7 +31,9 @@
 
 **Вывод:** сначала измерить concurrent agents, p95 batch size, bytes/event, SQL writes/s, p95 latency и retention; потом выполнить load/chaos test. Нельзя утверждать, что два EC2 и RDS уже выдержат 100 000 пользователей. [Полная модель и проверка полноты System Design](docs/architecture/00-capacity-and-system-design-checklist.md).
 
-## 3. Целевая логическая архитектура
+## 3. Целевая логическая архитектура (только S3: B2B pilot, НЕ S0–S2)
+
+**Диаграмма ниже — состояние после S2 acceptance, на стадии S3.** S0: 4 исходные VM без AWS, S1: AWS bootstrap без workload, S2: staging Single-AZ с Redis/Client VPN, S3: AWS Prod 2AZ, S4: B2C beta, S5: масштабирование только по замерам. [Отдельные схемы S0–S5](docs/architecture/11-stage-aware-architecture.md).
 
 ```mermaid
 flowchart LR
@@ -47,9 +49,9 @@ flowchart LR
   CACHE -.->|"cache miss, bounded fallback"| DB
   DB --> AI["Async AI reports + token quotas"]
   AI --> LLM["External LLM API"]
-  DC["On-prem Dev/QA"] --> VPN["Network account: Entra SAML Client VPN / TGW"]
+  DC["On-prem Dev/QA"] --> VPN["S2: Staging account Client VPN + Entra SAML"]
   GH["GitHub Actions: OIDC / STS"] --> ST
-  VPN -->|"Stage only"| ST["Staging AWS account"]
+  VPN -->|"VPC target subnet; no TGW by default"| ST["S2: Staging AWS account"]
   SEC["Security / Log Archive accounts"] -.-> ALB
   SEC -.-> DB
 ```
@@ -97,6 +99,10 @@ flowchart LR
 | Дополнительный security/edge сценарий +$500/мес и 25% резерва | **≈$4 724/мес**, выше ориентировочного лимита |
 
 Это **не AWS Pricing Calculator**; Cloudflare/WAF, GuardDuty, реальная LLM-инференция, лицензии и другие статьи требуют подтверждения. B2C 100k не оценён по реальному RPS. Экономия от Spot на редких AI jobs может быть меньше, чем стоимость правильного sizing RDS и Windows. [FinOps модель, тарифные пропуски и оптимизация](docs/finops/2026-12-cost-model.md).
+
+## 6.1. Независимые ревью и изменения архитектуры
+
+Два прохода **по открытым процедурам** (не утверждение о запуске внешних агентов/официального AWS Tool): [AWS Well-Architected design-only findings](docs/reviews/2026-12-01-aws-well-architected-design-pass.md), [BMAD 16-section findings](docs/reviews/2026-12-01-bmad-infrastructure-checklist-pass.md). Основные исправления: не проектировать все AWS аккаунты/TGW в S1, напрямую Client VPN Entra→Staging VPC только в S2, Redis в обоих вариантах лишь после stage architecture PoC, стоимость **по стадиям**, 2 AZ/N−1 — только S3, B2C не включать в pilot sizing. [Подробная карта исправлений](docs/reviews/2026-12-01-remediation-crosswalk.md).
 
 ## 7. Roadmap — шесть стадий и смысл гейтов
 
