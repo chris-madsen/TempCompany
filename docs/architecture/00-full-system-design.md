@@ -3,7 +3,7 @@
 **Статус материалов:** это предварительные архитектурные мысли и исследование вариантов, а не утверждённые требования, запущенная инфраструктура или результаты нагрузочных испытаний. Детали намеренно сохранены для обсуждения на собеседовании; решения подтверждаются по стадиям и только после PoC/owner approval.
 
 
-> **Обновление после независимых design reviews 01.12.2026:** топология зависит от стадии. Источник истины о наличии AWS/on-prem ресурсов — [ARCH-STAGES](11-stage-aware-architecture.md). **S0** исходные Windows VM, **S1** IAM/GHA/landing zone без runtime, **S2** single-AZ Staging с Client VPN Entra SAML напрямую в staging VPC и Redis single-node, **S3** Prod AWS 2AZ + RDS/Redis HA и ограниченная B2B cohort, **S4–S5** B2C и измеряемое масштабирование. **TGW/Network account/Site-to-Site необязательны**, если нет маршрутизации между несколькими VPC/офисными серверами. Инфраструктурные controls пока PLANNED, не VERIFIED.
+> **Обновление после независимых design reviews 01.12.2026:** топология зависит от стадии. Источник истины о наличии AWS/on-prem ресурсов — [ARCH-STAGES](11-stage-aware-architecture.md). **S0** исходные Windows VM, **S1** IAM/GHA/landing zone без runtime, **S2** Staging (2 AZ network, app/RDS Single-AZ) с Client VPN Entra SAML напрямую в staging VPC и Redis single-node, **S3** Prod AWS 2AZ + RDS/Redis HA и ограниченная B2B cohort, **S4–S5** B2C и измеряемое масштабирование. **TGW/Network account/Site-to-Site необязательны**, если нет маршрутизации между несколькими VPC/офисными серверами. Инфраструктурные controls пока PLANNED, не VERIFIED.
 
 
 **Архитектурное решение по вымышленному сценарию из тестового задания Brokeree.** Это проектное предложение, а не описание инфраструктуры реального работодателя.  
@@ -348,8 +348,8 @@ flowchart LR
 1. **Проблема (1 мин):** от отдельных on-prem-инсталляций к общему production; понедельничный инцидент становится проблемой всех клиентов.
 2. **Допущения/цифры (1 мин):** 278 events/s ≠ 278 HTTP RPS; нужны concurrency, batch size, retention.
 3. **Архитектура/инцидент (3 мин):** ingress, durable queue, ограниченные consumers, идемпотентность, раздельные workloads, алерты/rollback.
-4. **A против B (2 мин):** A1 платный self-hosted с поддержкой; A2 managed AWS; B strict OSS несёт собственный DB/queue/AI/on-call; Windows-совместимость — ограничение для A.
-5. **Первые шаги и слабости (1–2 мин):** security/backup/monitoring → CI/CD → ограниченный pilot; явно называем риски и границы.
+4. **A против B (2 мин):** A1 платный self-hosted с поддержкой; A2 managed AWS; B strict OSS несёт собственный DB/queue/AI/on-call; Linux-совместимость TempCore — ограничение для A1/B.
+5. **Первые шаги и слабости (1–2 мин):** security/backup/monitoring → самостоятельный TeamCity deploy/rollback QA на существующих Windows VM → S2 fault/load test → ограниченный pilot; явно называем риски и границы.
 
 При изменении вводных:
 - **LLM внутри бюджета:** лимиты и экономика отчётов становятся P0.
@@ -374,6 +374,7 @@ flowchart LR
 - [Схемы self-hosted и hybrid AWS](03-variants-selfhosted-hybrid.md)
 - [AWS accounts, VPN, Terraform/Terragrunt](04-aws-accounts-and-terraform.md)
 - [AWS Client VPN + Microsoft Entra SAML](08-identity-and-vpn.md)
+- [TeamCity self-service deployment Windows Dev/QA/Demo (S0–S1)](14-legacy-windows-delivery.md)
 - [GitHub Actions OIDC, DB migrations Expand/Migrate/Switch/Contract](09-github-actions-and-db-migrations.md)
 - [Redis OSS / Amazon ElastiCache](10-redis-role-and-failure.md)
 - [Golden Signals, SLI/SLO и autoscaling](05-observability-autoscaling.md)
