@@ -52,3 +52,15 @@ flowchart LR
 ~~~
 
 **Границы:** задачи нельзя считать выполненными по одному лишь Markdown. OpenSpec CLI, структурные validators, cloud execution и реальные тесты **не запускались**. Это проект задач для последующей реализации и проверки, а не подтверждение production readiness.
+
+
+## Этап 5. Infra Security / Well-Architected и расширение (недели 3 — месяц 12)
+
+- [ ] **T-05.1** Измерить batches/s, events/s, payload percentiles, concurrency и storage, проверить 1M/h и отдельные bursts, подготовить финансово ограниченный sizing. **TC-018**. Доказательство: воспроизводимый генератор, результаты и assumptions.
+- [ ] **T-05.2** Запустить только после бенчмарка EC2 autoscaling на валидированной HTTP target метрике и consumers на SQS backlog per worker с защитой DB max_connections и N-1. **TC-019**. Доказательство: scale/load + saturation drills.
+- [ ] **T-05.3** Выбрать Cloudflare WAF или AWS WAF, ограничить origin bypass, проверить no CAPTCHA для агента и отрицательные tenant access tests. **TC-020**. Доказательство: origin-bypass и false-positive/429 test.
+- [ ] **T-05.4** Настроить блокирующие CI checks SAST, SCA, DAST staging, SBOM, secret scan и Terraform security policy, а также процесс исключений с expiry. **TC-021**. Доказательство: тестовые небезопасные изменения не проходят.
+- [ ] **T-05.5** Настроить AWS Organizations log archive, Network/VPN→Stage route, GuardDuty/Security Hub aggregated findings, negative IAM/route tests. **TC-022**. Доказательство: CloudTrail receipt, access denied, finding event.
+- [ ] **T-05.6** На gate B2B/B2C провести реальные Well-Architected review, FinOps forecast, SLO/DR evidence и formal owner approval. **TC-023**. Доказательство: подписанный gate report с лимитами и рисками.
+
+**План по месяцам и owners:** [12-месячный roadmap](../../docs/roadmap/00-year-plan.md). Все задачи **NOT STARTED**, проверок **NOT RUN**.
