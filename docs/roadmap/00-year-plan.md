@@ -6,13 +6,15 @@
 
 > **Главный принцип приоритизации:** реализация 12-месячного roadmap НЕ должна подменять ответ на короткое тестовое (45–90 мин). Для интервью читать [короткий README](../../README.md), [инцидент](../architecture/01-incident-remediation.md), [схемы A/B](../architecture/03-variants-selfhosted-hybrid.md) и первые три этапа. Остальное — расширение, а не обязательный объём задания.
 
-## Архитектурный baseline после двух независимых design reviews
+## Архитектурный baseline и выбор A1/A2/B по исходному PDF
 
-**Первым читать:** [ARCH-STAGES — отдельная архитектура на стадиях S0–S5](../architecture/11-stage-aware-architecture.md). Это **источник истины о том, какие AWS/on-prem ресурсы реально предусмотрены на каждом этапе**. Конечная production-диаграмма из A/B документа относится лишь к S3+, не к S0/S1. [AWS review findings](../reviews/2026-12-01-aws-well-architected-design-pass.md) и [BMAD 16-section findings](../reviews/2026-12-01-bmad-infrastructure-checklist-pass.md) фиксируют причины изменений.
+**Первыми читать:** [ARCH-OPTIONS-002: A1 paid self-hosted OSS, A2 paid Hybrid AWS, B strict OSS и монетизация B](../architecture/13-paid-options-and-oss-economics.md), [ARCH-STAGES](../architecture/11-stage-aware-architecture.md), [схемы и развёрнутый System Design](../architecture/00-full-system-design.md). [AWS design review](../reviews/2026-12-01-aws-well-architected-design-pass.md) и [BMAD checklist](../reviews/2026-12-01-bmad-infrastructure-checklist-pass.md) — исторические проверки предыдущей классификации, актуальные A1/A2/B отражены здесь.
 
-**Неизменные приоритеты:** S0=исправление security/backup/MySQL на **четырёх существующих VM без AWS**, S1=minimal landing zone + GHA OIDC **без production ресурсов**, S2=AWS **staging single-AZ** с Redis/SQS/RDS и **Entra SAML Client VPN напрямую в staging VPC**, S3=isolated AWS production **2 AZ** c RDS/Redis HA и ограниченным B2B rollout, S4=B2C beta quotas/unit-economics, S5=только измеренное масштабирование, возможные cells по отдельному ADR. **TGW, отдельный Network/Tooling account и Site-to-Site VPN не являются обязательным S1 расходом.**
+**Режимы PDF:** **A — платные сервисы**, реализации **A1** собственные OSS runtime VM с paid DBA/backup/edge/LLM, **A2** Hybrid AWS managed; **B — 100% OSS** без платных лицензий/managed-сервисов на unmanaged VM, включая **собственное AI inference**. Никакой обратной нумерации. **A2 остаётся предварительным фаворитом**, A1 — платная self-hosted альтернатива, B — полностью OSS до доказательства совместимости Linux, OSS CI/IaC, модели AI и on-call.
 
-**Обозначения:** внутреннее A=Self-hosted OSS, B=Hybrid AWS, но в исходном PDF **A=managed, B=OSS**; для интервью используем маркировку PDF. Redis в обоих вариантах является проектным требованием, но появляется только в S2+ (не в исходных VM). Cloud deployments — GitHub Actions OIDC, исходные on-prem — TeamCity. Рассчитанная цена S3 требует новой котировки: **$4,099 с резервом** ранее включала ненужный ранний TGW/Site-to-Site и не покрывала все WAF/LLM/security затраты. [Stage FinOps](../finops/2026-12-cost-model.md).
+**Принципы стадийности:** S0=исходные 4 VM/клиентский инцидент и безопасность; S1=A2 AWS baseline без workload, A1/B Linux+licenses/support PoC; S2=A2 AWS Staging Single-AZ с Redis/SQS/RDS, A1/B VM staging; S3=A2 Prod AWS 2AZ B2B limited pilot, A1 paid-service VM HA pilot, B self-operated OSS VM HA+local LLM; S4 B2C beta, S5 measured scaling. **Нельзя считать client-owned incident эксплуатационной аварией AWS**. TGW/Network account/Site-to-Site необязательны; Cloud Client VPN Entra SAML — только A2 Stage.
+
+**FinOps:** S3 A2 условно ≈$3,932/мес с резервом 25% **до части WAF/security/LLM**, A1 VM TCO **плюс** внешний DBA/edge/LLM по котировке, B VM TCO **плюс** свой AI inference/24×7 по замерам. B может зарабатывать на поддержке/внедрении/обучении и B2C freemium; это выручка от услуг, а не бесплатная эксплуатация.
 
 ## 1. Карта стадий
 
@@ -70,7 +72,7 @@ flowchart LR
 
 ### 1 — Foundation & Guardrails (недели 3–8)
 
-**Задачи:** утвердить A (Self-hosted OSS) или B (Hybrid AWS) и предварительный cost envelope; AWS Organizations minimal baseline (Management, Security, Log Archive, пустой Staging), IAM Identity Center/MFA, SCP/CloudTrail/GuardDuty по стоимости, Terraform/Terragrunt state и policy. GitHub Actions OIDC roles для будущего staging, PR security checks и мониторинг текущих VM. **Код в AWS пока не развёрнут**: Client VPN Entra SAML и полноценный stage release только S2; Prod ASG/RDS и prod environment approval только S3; TGW/Network/Tooling accounts опциональны при позднейшей необходимости.
+**Задачи:** выбрать режим A (A1 paid self-hosted OSS или A2 paid Hybrid AWS) либо B (строго OSS) и предварительный cost envelope; AWS Organizations minimal baseline (Management, Security, Log Archive, пустой Staging), IAM Identity Center/MFA, SCP/CloudTrail/GuardDuty по стоимости, Terraform/Terragrunt state и policy. GitHub Actions OIDC roles для будущего staging, PR security checks и мониторинг текущих VM. **Код в AWS пока не развёрнут**: Client VPN Entra SAML и полноценный stage release только S2; Prod ASG/RDS и prod environment approval только S3; TGW/Network/Tooling accounts опциональны при позднейшей необходимости.
 
 **Выход:** staging account/bootstrap и IAM/OIDC доступны, организационный audit проверен; нет облачного приложения/Prod runtime. Ручной RDP для legacy on-prem устраняется по отдельному плану; испытания cloud deployment/rollback выполняются с S2. **Владельцы:** platform owner, security reviewer, release owner, sysadmins. **Gate:** устранены P0 IAM/secrets/network findings.
 
