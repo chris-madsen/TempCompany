@@ -15,3 +15,6 @@
 ## Gate
 
 **Владелец:** .NET lead/QA/DevOps. **Успех:** ACK only after durability; отсутствие дублей при повторах; корректные ошибки при недоступности очереди; не теряются подтверждённые события в оговорённом тесте; тест выполняется на согласованном AWS Staging, без замены целевой платформы. Показаны SQL + telemetry + алерты. **Если не выполняется:** no prod. **Статус:** NOT RUN.
+
+
+**Дополнено:** staging получает отдельный ElastiCache Redis OSS single-node cache/quotas (не источник истины), тесты Redis cache loss/TTL, bounded MySQL fallback; GitHub Actions OIDC staging deployment, N−1/N backward compatibility DB migration matrix, графики Golden Signals ingestion/web/queue/MySQL/Redis/AI. [Redis](../architecture/10-redis-role-and-failure.md), [CI и миграции](../architecture/09-github-actions-and-db-migrations.md).
