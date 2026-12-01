@@ -4,7 +4,11 @@
 
 ## Реальная архитектура стадии
 
-Есть только AWS organizational **control plane** и Staging account bootstrap; нет deployed Windows app, MySQL/SQS/Redis, VPN/TGW, ALB и prod. Схема: [ARCH-STAGES §3](../architecture/11-stage-aware-architecture.md). Никаких S2/S3 эксплуатационных проверок нельзя помечать PASS в S1.
+**Для A2** есть только AWS organizational **control plane** и Staging account bootstrap; нет deployed Windows app, MySQL/SQS/Redis, VPN/TGW, ALB и prod. Схема: [ARCH-STAGES §3](../architecture/11-stage-aware-architecture.md). Никаких S2/S3 эксплуатационных проверок нельзя помечать PASS в S1.
+
+## Развилки A1 / A2 / B на этой стадии
+
+**Путь A1/A2/B:** **A1** — Linux/.NET PoC, договор paid DBA/on-call/offsite backup, подтверждение цены/24×7; **A2** — только AWS Organizations/identity/OIDC без app runtime; **B** — Linux PoC + OSS license audit (CI/IdP/WAF, Redis 8 AGPLv3, современный BUSL Terraform → OpenTofu), оценка самостоятельного OSS LLM inference. В B внешние LLM API и платный SaaS CI недопустимы. [Сравнение](../architecture/13-paid-options-and-oss-economics.md).
 
 ## Deliverables
 
