@@ -5,9 +5,28 @@
 ## 1. Два контура наблюдаемости — продукт и инфраструктура
 
 **Продуктовые сигналы:** количество уникальных событий, полученных и подтверждённых пачек, dedup/retry, tenant authorization errors, готовность отчётов и стоимость AI, время рассасывания очереди.  
-**Инфраструктурные сигналы:** ALB/EC2/.NET, SQS/consumer, RDS/MySQL, NAT/VPN, CloudTrail/GuardDuty, WAF/Cloudflare, расходы.
+**Инфраструктурные сигналы:** ALB/EC2/.NET, SQS/consumer, RDS/MySQL, NAT/Site-to-Site VPN, Client VPN Entra SAML, ElastiCache Redis, GitHub Actions OIDC, CloudTrail/GuardDuty, WAF/Cloudflare, расходы.
 
 **Принципы:** RED для HTTP (Rate, Errors, Duration), USE для ограниченных ресурсов (Utilization, Saturation, Errors), четыре Golden Signals (latency, traffic, errors, saturation). Отдельно SLI/SLO и плановые технические метрики. Эксплуатация без проверки, что **алерт дошёл до ответственного**, не считается завершённой.
+
+## 1.1. Golden Signals — обязательная карта пользовательских симптомов
+
+В предыдущей редакции четыре сигнала были лишь упомянуты. Теперь для **каждого критического пользовательского пути** фиксируем Latency, Traffic, Errors, Saturation — как в [Google SRE](https://sre.google/sre-book/monitoring-distributed-systems/). HTTP RED и host/DB USE используются как способ реализации, но не заменяют пользовательских SLI.
+
+| Путь | Latency | Traffic | Errors | Saturation |
+| --- | --- | --- | --- | --- |
+| Agent → durable ACK | p50/p95/p99 API ACK latency (только durable queue) | валидные batches/s, events/s, размер batch p95, утренний burst | 5xx, refused queue writes, подтверждение без durable storage = P0 | EC2 .NET thread pool / queue, CPU, ALB healthy targets, SQS API throttling |
+| Queue → SQL | end-to-end event freshness (queue age → DB commit), consumer p95 | batches/s, events/s, DLQ inflow, backlog drain rate | retries, poison messages, SQL commits failed, duplicate row violations | oldest queue age, in-flight, DB connections/locks/IOPS, consumer concurrency budget |
+| Web / Activity history | p95/p99 page/API response incl. Redis fallback | validated user requests/s, cache requests/hit/miss | 5xx, unexpected 429, cross-tenant read (P0) | Redis memory/evictions/CPU, DB pool waiting, cache stampede |
+| AI report jobs | time-to-ready p95, provider p95 | jobs per tenant/day, tokens/sec, report requests | provider 429/5xx, quota exceeded, missed deadline | available workers, provider token budgets, queue lag, cost ceiling |
+| Client VPN / admin | login duration / time to authorized staging access | connection hours, user sessions | Entra SAML login failures, group authorization failures, unexpected prod reachability (P0) | Client VPN session quotas, available endpoint associations, TGW route/packet drops |
+| Cloud deployments | staging→prod lead time, rollback time | releases/week, deployments/day | OIDC trust failures, unsuccessful migration, health gate failed | GitHub Actions runner capacity, approval queue, migration locks / SQL IO |
+
+**Redis — не просто галочка:** monitor p95 GET/SET latency, throughput, errors/timeouts, memory/evictions/hit ratio, replication lag и DB pool fallback. Доля cache misses при аварии может резко повысить нагрузки на MySQL; это сквозной saturation alert.
+
+**SLO / error budget:** availability SLI для валидных авторизованных запросов и latency SLI в **рабочие часы клиентов**, отдельные targets для Web, ingestion и AI. Для 99,9% условный допустимый error budget = 0,1% валидных попыток за окно, а не процент от всех HTTP including abuse. Критичные алерты **по ускоренному расходованию error budget на коротком и длинном окнах** (например, 5 мин/1 час и 1 час/6 часов) без произвольно обещанного burn multiplier; пороги согласовать и протестировать на исторических данных. Уровень latency по p95/p99 — диагностический; для строгого latency SLO также учитывать долю запросов быстрее порога. Night page только при реально затронутом SLO, риске потери подтверждённых событий или безопасности.
+
+**Service ownership:** продуктовая команда владеет ingestion/web/AI SLIs, platform owner — DB/queue/cache/network + маршрутизация алертов; отдельные графики инцидента и разбор ошибок (до и после deployment) имеют ссылку из GitHub Actions release.
 
 ## 2. Предлагаемые SLI / SLO
 
@@ -34,7 +53,9 @@
 | Consumers | processed_events/s, batches/s, processing_duration, retries, DLQ, poison messages, worker CPU/memory, per-tenant fairness, current DB connections | Scale workers только пока DB не насыщена; cap max workers / DB connection budget, suspend scale-out при DB saturation |
 | MySQL / RDS | CPU, FreeableMemory, DatabaseConnections, Read/WriteIOPS, Read/WriteLatency, FreeStorageSpace, locks/transactions, slow queries, connection pool wait, failover | Сначала SQL/индексы/producer throttling/consumer caps; **не масштабировать DB автоматически просто по CPU** |
 | AI / LLM | jobs queued, completions on-time, p95 inference, provider 429/5xx, retries, tokens/request, cost/tenant, quota usage | Временные idempotent Spot workers, concurrency лимит на внешнюю LLM quota; batch shift по timezone |
-| VPN/TGW/NAT | TunnelState, TunnelDataIn/Out, bytes per attachment, packet drops, NAT ErrorPortAllocation / drops | Alert on tunnel down, проверка региональных маршрутов и зависимости on-prem→stage |
+| VPN/TGW/NAT | TunnelState (Site-to-Site IPsec), Client VPN active connections, Entra SAML auth failures / denied group, bytes per TGW attachment, NAT drops | Alert on VPN authentication anomalies and tunnel down; staging-only routes, negative prod connectivity |
+| Redis OSS / ElastiCache | GET/SET p95, cache hit/miss, Redis timeouts, memory, evictions, replication lag, failover | Alert on failover/cache stampede, bounded MySQL fallback; do not page by hit ratio alone |
+| GitHub Actions / migrations | release lead time, OIDC assume role failures, deployment success, migration lock/lag, health gate | failed staging/prod deployment → block prod; rollback binary without DB downgrade |
 | Security | GuardDuty findings, unauthorized IAM changes, Config noncompliance, CloudTrail delivery gaps, secret exposures | Page incident owner по severity, запрет auto-remediation опасных продакшен-прав без approval |
 | FinOps | day/month cost by env, spend forecast, anomaly, NAT GB, log ingestion, cost per million accepted events | budget 50/80/100%, расследование всплесков, права на scale-in по SLO |
 
@@ -74,6 +95,10 @@ flowchart LR
   APP --> CW["CloudWatch Logs / metrics / traces"]
   CON --> CW
   RDS --> CW
+  APP --> REDIS[("ElastiCache Redis OSS\ncache hits/misses, evictions")]
+  REDIS --> CW
+  VPN["Entra SAML → AWS Client VPN"] --> CW
+  GH["GitHub Actions OIDC deploy"] --> CW
   CF --> SIEM["Security account: audit/alerts"]
   CW --> DASH["Dashboards: ingestion, DB, latency, SLO, AI cost"]
   CW --> EV["EventBridge + SNS / on-call vendor TBD"]
@@ -87,7 +112,7 @@ flowchart LR
 
 ## 6. Релизные и эксплуатационные доказательства
 
-- До deployment: dashboards живые, trace связка ingest→queue→consumer→DB работает, критические алерты проверены synthetic test, runbook доступен дежурному.
+- До deployment: dashboards по **четырём Golden Signals** каждого пользовательского пути живые; trace связка ingest→queue→consumer→DB работает, Redis failover не перегружает DB; критические SLO/error-budget alerts проверены synthetic test, runbook доступен дежурному.
 - Перед B2B pilot: нагрузка 1 млн events/h, восстановление из MySQL down, очередь растёт и очищается, verified ack→row reconciliation, tenant isolation.
 - Перед B2C expansion: p95/p99 latency и SLO per cohort, под нагрузкой от 8k к 100k пользователей, test real Windows ASG warmup, DB saturation guardrails, cost per 1 млн событий.
 - Раз в квартал: ретроспектива SLO/Error budget, disaster recovery exercise и Well-Architected review.
