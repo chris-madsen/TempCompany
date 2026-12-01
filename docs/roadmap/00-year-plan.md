@@ -20,10 +20,10 @@
 
 | Стадия | Время | Цель и главный результат | Gate / что открывает следующую стадию |
 | --- | --- | --- | --- |
-| **0. Stabilize & Discover** | Недели 1–2 | Секреты/дампы, backup+restore, расследование MySQL, проверка агента/TempCore, baseline нагрузки | Нет открытых P0 утечек; есть reproducible incident, запротоколированы unknowns |
-| **1. Foundation & Guardrails** | Недели 3–8 | IaC, AWS Organizations multi-account, networking/VPN, CI/CD, SAST/SCA, базовые SLO/alarms | Деплой в stage без RDP; CloudTrail/IAM, алерт и rollback проверены |
-| **2. Architecture & Staging** | Месяцы 3–4 | Staging AWS, ingestion→SQS→consumer, RDS, отдельные web/AI, load/chaos, DAST, WAF/Cloudflare | Совместимость агента, tenant isolation и 1M events/h проверены в стенде |
-| **3. Hosted B2B Pilot** | Месяцы 5–6 | Production AWS 2 AZ, canary нескольких B2B, DR/backup/FinOps/on-call и security review | Owner принимает risk register/SLO и письменно разрешает расширение |
+| **0. Stabilize & Discover** | Недели 1–2 | Секреты/дампы, backup+restore, расследование MySQL, проверка агента/TempCore, baseline нагрузки | P0 privacy/secrets/restore закрыты; RCA с гипотезами и уверенностью; утраченные логи не блокируют S1 |
+| **1. Foundation & Guardrails** | Недели 3–8 | IaC, AWS Organizations multi-account, networking/VPN, CI/CD, SAST/SCA, базовые SLO/alarms | QA сам устанавливает и откатывает на текущем QA; Dev/Demo RBAC, lead time; для A2 CloudTrail/IAM/OIDC foundation |
+| **2. Architecture & Staging** | Месяцы 3–4 | Staging: A2 AWS (2 AZ network, app/RDS Single-AZ), A1/B VM; ingestion→durable queue→consumer, DB, web/AI, load/chaos, DAST, edge | Совместимость агента, tenant isolation, нагрузка, burst/DB outage, ACK reconciliation, drain и alert проверены в стенде |
+| **3. Hosted B2B Pilot** | Месяцы 5–6 | Production выбранного варианта: A2 AWS 2 AZ / A1/B VM HA, canary нескольких B2B, DR/backup/FinOps/on-call и security review | Owner принимает risk register/SLO и письменно разрешает расширение |
 | **4. B2C Beta** | Месяцы 7–9 | Freemium eligibility/quotas, небольшие когорты, anti-abuse, AI unit economics, права на данные | SLO, security и cost per tenant подтверждены данными реальных когорт |
 | **5. Scale & Optimize** | Месяцы 10–12 | Контролируемый рост к **цели** ~100k активных пользователей, load-driven scale, retention/FinOps/DR | Рост не выше проверенной мощности; бюджет согласован под новую нагрузку |
 
