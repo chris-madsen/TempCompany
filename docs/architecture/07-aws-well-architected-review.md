@@ -40,7 +40,7 @@ flowchart LR
 
 ## 3. Operational Excellence
 
-**Краткосрочно P0:** TeamCity immutable artifact, IaC pull-request review, staging acceptance, rollback code, DB migrations expand/contract, incident owner, on-call rota, metric-based alerts, postmortem и runbooks. **Обязательно:** алерт реально доходит до назначенного человека и проверен в учении. Для продакшена — non-peak release window и canary/rolling без активного RDP.
+**Краткосрочно P0:** GitHub Actions immutable artifact + OIDC IAM roles, Entra SAML Client VPN только до staging, IaC pull-request review, staging acceptance, rollback code, DB migrations Expand/Migrate/Switch/Contract с N−1/N совместимостью и отдельным contract approval, incident owner, on-call rota, metric-based alerts, postmortem и runbooks. **Обязательно:** алерт реально доходит до назначенного человека и проверен в учении. Для продакшена — non-peak release window и canary/rolling без активного RDP.
 
 **Review evidence:** dashboard по ingestion/DB, запись deploy с commit/artifact SHA, incident drill с timeline, назначенные владельцы, выполнение rollback. **Недопустимый статус:** «настроили CloudWatch» без рабочего оповещения.
 
@@ -96,3 +96,6 @@ flowchart LR
 **Нельзя выдавать текстовый gap-review за официальную проверку AWS Well-Architected.** Статусы review tool milestones: **NOT RUN**; security scanners, Terraform и cloud performance tests: **NOT RUN**.
 
 **Официальные источники:** [шесть pillars](https://docs.aws.amazon.com/wellarchitected/latest/userguide/waf.html); [AWS Well-Architected Tool](https://docs.aws.amazon.com/wellarchitected/latest/userguide/tool.html); [AWS Security Reference Architecture](https://docs.aws.amazon.com/prescriptive-guidance/latest/security-reference-architecture/security-tooling.html).
+
+
+**Дополненная оценка Well-Architected (2026-12-01):** Redis ElastiCache OSS в production должен иметь Multi-AZ failover, staging может быть Single-AZ с согласованным риском; при отказе кэша bounded MySQL fallback предотвращает повторный connection saturation. Golden Signals по клиентским путям + error budget burn alerts обязательны. Site-to-Site IPsec и Client VPN SAML Entra — разные механизмы. Бюджет пилота пересчитан в [FinOps](../finops/2026-12-cost-model.md), условный резервированный прогноз ≈$4 099/мес, выше предыдущего конверта.
