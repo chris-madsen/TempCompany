@@ -6,6 +6,12 @@
 
 У крупного коробочного клиента в понедельник агенты одновременно отправили накопленные за выходные события. По описанию «у MySQL закончился пул соединений». **Оба экземпляра TempCore** перестали отвечать: недоступны приём событий, веб-кабинет и AI-отчёты. Инженер расследовал через RDP примерно **40 минут**, затем сервис перезапустили; объяснение причины нашли примерно через неделю. На стенде нет централизованных логов, метрик и алертов.
 
+### Где произошла авария и кому принадлежат серверы
+
+**По оригинальному PDF:** инцидент был **на сервере одного крупного коробочного B2B-клиента**, а не на VM-DEMO/TEST/DB TempCompany. Инженер TempCompany подключился **по RDP на чужой сервер**, исследовал 40 минут, затем сервис перезапустили; причина стала известна примерно через неделю (сама причина **в задании не приведена**). Нельзя без подтверждения приписывать продакшен-клиенту именно shared VM-DB с 300 ГБ, mysqldump на том же диске и отсутствие резервной реплики — это описание **внутреннего demo/test стенда TempCompany**.
+
+**Последствие:** TempCompany не имеет автоматически полномочий менять конфиг SQL, остановить агентов или собрать processlist на клиентской инсталляции. Первое действие — связаться с администратором клиента, получить согласованное окно диагностики/права, **сохранить материалы до restart** и при необходимости предоставить совместимое коробочное обновление через обычный квартальный канал или согласованный внеплановый hotfix. Существующие клиенты продолжат работать независимо от новой облачной системы; hosted в будущем создаёт **общий blast radius**, поэтому upstream-проверки обязательны до S3.
+
 **Корневая причина НЕ ДОКАЗАНА:** неизвестно, был ли исчерпан лимит MySQL max_connections или ADO.NET connection pool в приложении, были ли медленные запросы, долгие транзакции, блокировки, утечка соединений, thread-pool starvation или retry storm.
 
 ## 2. Диагностическое дерево
@@ -19,6 +25,19 @@
 | H5: общий процесс/пул обслуживает всё | число потоков, подключения web/ingestion/AI, логи запросов | Объясняет единый blast radius |
 
 Сбор диагностики выполняется только с разрешения владельца стенда и без копирования личных данных из событий. Полезные **read-only** SQL-проверки: SHOW GLOBAL STATUS LIKE 'Threads_connected'; SHOW GLOBAL STATUS LIKE 'Max_used_connections'; SHOW VARIABLES LIKE 'max_connections'; SHOW FULL PROCESSLIST. Для продакшена использовать минимальные права и одобренную политику аудит-логов.
+
+### Оперативный порядок на коробочном сервере клиента
+
+| Очерёдность | Команда/право | Операция и проверка |
+| --- | --- | --- |
+| **1. Detect & classify** | Поддержка/дежурный .NET + клиентский администратор | Зафиксировать время и масштаб (приём событий, кабинет, отчёты); ticket, общий канал. Для S0 отсутствие алертов — известная проблема, поэтому фактическое обнаружение может прийти от клиента |
+| **2. Preserve evidence** | Администратор клиента разрешает доступ; .NET+DevOps помогают | Connection errors, app/thread dumps, MySQL status/processlist, slow log, client retry buffer; **не скопировать PII, URL/окна или ключи в Jira/чат** |
+| **3. Contain** | Backend owner + клиентский DBA | При поддержке клиентом уменьшить ingest parallelism, отключить тяжёлые AI jobs, ограничить retries/size batch, не возвращать ложное 2xx |
+| **4. Restore** | Клиентский DBA/администратор и backend owner | Исправить блокирующие SQL/транзакции/пулы; restart **контролируемый fallback**, не способ устранения root cause; доказать health DB и TempCore |
+| **5. Reconcile & postmortem** | Backend/QA + клиент | Проверить повторную доставку/потери по event/batch IDs **если такие ID существуют**, восстановление web/AI, согласованный RCA; выпустить hotfix или safety guards |
+| **6. Hosted prevention** | Product/.NET/DevOps до S3 | S2 tests idempotent ACK, bounded consumers, queue outage/DB outage; incident owner, telemetry, runbook, failover и RPO доказаны |
+
+**Нельзя обещать «обойтись без потерь» на старом агенте**, не проверив его буфер/идентификаторы. **Не следует ни массово KILL SQL sessions, ни повышать max_connections**, не проверив RAM/SQL/wait причины.
 
 ## 3. Что сделать немедленно, до изменения архитектуры
 
@@ -78,6 +97,18 @@ flowchart LR
 
 **Доказательство:** фиксированный набор event IDs и повторных запросов, отчёт с нагрузкой и временем, digest результата в БД, графики очереди/латентности, протокол восстановления. Пока это только **план тестов**, никаких PASS не заявлено.
 
+## 6.1. Стадии устранения и три варианта целевого hosted
+
+| Stage | Что реально существует | Действия по инциденту |
+| --- | --- | --- |
+| **S0 (W1–2)** | Коробочный инцидент у клиента; у TempCompany только 4 собственные тестовые VM, нет hosted | Совместный RCA с клиентом, SQL/.NET telemetry и timeout/rate safety hotfix при совместимости, независимые backups на собственном стенде, incident owner |
+| **S1 (W3–8)** | CI/identity и планы, облачного приложения ещё нет | Воспроизводимые Windows release, privacy+secret remediation, client diagnostic contract, DB pool budgets, safe replay/timeout tests без новых облачных предположений |
+| **S2 (M3–4)** | A1/B — OSS VM staging; A2 — AWS Staging Single-AZ с SQS/Redis/RDS | Test burst, DB outage, poison message, Redis stampede, idempotency, async tracing, agent backoff; **самостоятельный inference test только для B** |
+| **S3 (M5–6)** | A1 — prod OSS runtime с paid DBA/backup/edge SLA; A2 — managed RDS/SQS/ElastiCache; B — все OSS на VM и собственный LLM inference | 2 AZ/n fault-domain tests для A2, независимые VM tests для A1/B, signed alert→owner, проверенный RTO/RPO и ограниченный B2B pilot |
+| **S4–S5** | B2C beta и дальнейший measured scale | Tenant fairness, quota, 100k active ≠ 100k concurrent, DB saturation/queue drain, cost per report в A1/A2 и compute time для собственного inference B |
+
+**Не смешивать:** RDS Multi-AZ, AWS alerts и SQS — **только A2, S2/S3+**; A1 использует OSS MySQL/Rabbit/Redis и оплачиваемую поддержку; B те же классы собственных OSS сервисов **без** managed platform и paid LLM API. Монетизация B (support/внедрение/обучение/B2C) — источник дохода, не автоматическое средство снижения риска MySQL. [Архитектура и бизнес-модель](13-paid-options-and-oss-economics.md).
+
 ## 7. Владение и последовательность
 
 - **.NET lead:** SQL, ORM/ADO.NET, корректность контрактов и idempotency, code fixes.
@@ -86,6 +117,6 @@ flowchart LR
 - **Sysadmins:** host/network/VM и сопровождение существующего Windows-стенда.
 - **On-call:** назначить до первого hosted-пилота; не объявлять одного человека дежурным 24×7 без графика.
 
-**Сразу:** обезличить non-prod, ротация секретов, независимый backup/restore, наблюдаемость, диагностика инцидента. **Далее:** PoC split ingestion, CI/CD, лимиты. **Перед запуском:** IR-01—IR-07, согласованные SLO и owner, pilot.
+**Сразу:** согласовать с администратором клиента безопасный RCA/hotfix; на собственных стендах обезличить non-prod, ротация секретов, независимый backup/restore, наблюдаемость, диагностика инцидента. **Далее:** PoC split ingestion, CI/CD, лимиты. **Перед запуском:** IR-01—IR-09, согласованные SLO и owner, pilot.
 
 Подробнее: [архитектурные варианты](03-variants-selfhosted-hybrid.md) и [реестр вопросов](../QUESTIONS.md).
