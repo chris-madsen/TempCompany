@@ -126,3 +126,19 @@ EKS/Kubernetes на всех workload ради самого Kubernetes, полн
 
 
 **Локальная маркировка вариантов по просьбе кандидата:** A=Self-hosted OSS; B=Hybrid AWS. В оригинальном тестовом PDF работодателя буквы **обратные** (A=managed, B=OSS); перед сдачей это необходимо вернуть. Историческая модель B Redis+Client VPN+TGW/Site-to-Site: ≈$4 099 с резервом. Новый default S3 без необязательного TGW/Site-to-Site: ≈$3 932 с резервом 25%, **до** WAF/LLM/новых security расходов. S2 ≈$836 базово, S4/S5 не оценены; нужен AWS Pricing Calculator и утверждение бюджетного лимита. Cloud CI/CD — GitHub Actions OIDC, не TeamCity.
+
+
+## 7. Поперечный roadmap: техническая диагностика клиента и наблюдаемость AI
+
+**Дизайн:** [OBS-CLIENT-001](../architecture/12-client-and-ai-observability.md). Это новое предлагаемое требование, а не утверждение, что исходный desktop-агент является автономным LLM-агентом. Серверный LLM работает в контексте AI Reports.
+
+| Когда | Обязательный результат | Что откладываем |
+| --- | --- | --- |
+| S0 (W1–2) | Inventory существующих agent logs, last sync, retries, privacy fields; без новых сервисов | Cloud diagnostics gateway |
+| S1 (W3–8) | Версионируемая diagnostics schema, ограниченный локальный buffer, privacy review, client→server tracing PoC | Production exporters |
+| S2 (M3–4) | Staging \`/api/diagnostics\` + private OTel gateway, synthetic trace через SQS, GenAI metrics; PII/failure tests | Mass rollout на клиентов |
+| S3 (M5–6) | Минимальная prod диагностика **только** B2B pilot tenants, sampled traces, AI token/cost/errors и on-call | Полные prompts/outputs и debug uploads |
+| S4 (M7–9) | B2C cohort health, controlled support mode, synthetic AI report evaluations, unit economics | Постоянный 100% trace capture |
+| S5 (M10–12) | Real-world telemetry capacity, cardinality/sampling/retention budgets; worst-case 100k online stress | Скрытый дополнительный activity tracking |
+
+**Stage gate:** при отказе telemetry не отказывать в durable ACK бизнес-событий; нельзя собирать raw URL/window titles, токены, полный prompt/output в metrics/logs/traces. Для реализации требуется approval владельца privacy, стоимость telemetry и действительный тест. **SDD:** [TC-029—TC-032](../../specs/001-hosted-foundation/spec.md), [задачи](../../specs/001-hosted-foundation/tasks.md). Статус **NOT STARTED**.
