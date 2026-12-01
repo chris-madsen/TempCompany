@@ -39,6 +39,9 @@ flowchart LR
 | [DDD/C4/DFD](../architecture/02-ddd-and-dfd.md) | 0, 2 | Данные, boundaries, privacy и ownership |
 | [A/B: Self-hosted и Hybrid AWS](../architecture/03-variants-selfhosted-hybrid.md) | 0, 1, 2 | Выбор с деньгами/операционной нагрузкой |
 | [AWS accounts/IaC](../architecture/04-aws-accounts-and-terraform.md) | 1, 2, 3 | Network/VPN, prod/stage separation, Terraform/Terragrunt |
+| [SAML + Entra VPN](../architecture/08-identity-and-vpn.md) | 1 | AWS Client VPN user SAML vs IPsec Site-to-Site |
+| [GitHub Actions и SQL](../architecture/09-github-actions-and-db-migrations.md) | 1–3 | AWS cloud release OIDC и N−1/N schema migrations |
+| [Redis](../architecture/10-redis-role-and-failure.md) | 2–5 | Redis OSS / ElastiCache, cache TTL/failover и SQL fallback |
 | [OBS-001: метрики и autoscaling](../architecture/05-observability-autoscaling.md) | 1–5 | SLI/SLO, scale by workload, DB guardrail |
 | [SEC-001: Security/DevSecOps](../architecture/06-security-devsecops.md) | 0–5 | Cloudflare/WAF, GuardDuty, SAST/DAST/SCA |
 | [WAFR-001: Well-Architected review](../architecture/07-aws-well-architected-review.md) | 1, 3, 5 | Шесть pillars, risk register, evidence |
@@ -57,19 +60,19 @@ flowchart LR
 
 ### 1 — Foundation & Guardrails (недели 3–8)
 
-**Задачи:** утвердить A (Hybrid AWS) или B (Self-hosted OSS) и конверт бюджета; baseline AWS Organizations; Security/Log Archive/Network/Tooling/Staging/Prod accounts; VPN только staging; IAM Identity Center/MFA, SCP/CloudTrail/GuardDuty; Terraform modules + Terragrunt state boundaries; CI pipeline PR checks (SAST, secrets scan, SCA, IaC scanning); TeamCity immutable artifact→stage deploy; initial dashboards, pager test.
+**Задачи:** утвердить A (Self-hosted OSS) или B (Hybrid AWS) и конверт бюджета; baseline AWS Organizations; Security/Log Archive/Network/Tooling/Staging/Prod accounts; AWS Client VPN Entra ID SAML только к staging, Site-to-Site IPsec опционально; IAM Identity Center/MFA, SCP/CloudTrail/GuardDuty; Terraform modules + Terragrunt state boundaries; CI pipeline PR checks (SAST, secrets scan, SCA, IaC scanning); GitHub Actions OIDC immutable artifact→AWS staging/prod deploy, GitHub Environment approvals; initial dashboards, pager test.
 
 **Выход:** staging account и окружение доступны, production изолирован, нет ручного RDP-deploy, тестовый rollback. **Владельцы:** platform owner, security reviewer, release owner, sysadmins. **Gate:** устранены P0 IAM/secrets/network findings.
 
 ### 2 — Architecture & Staging (месяцы 3–4)
 
-**Задачи:** PoC разделения TempCore, ingress→durable SQS→bounded idempotent consumer→MySQL; фоновый AI workload; SLO и autoscaling по batches/s и backlog/worker; Cross-tenant negative tests; WAF/Cloudflare origin lock; ZAP DAST в staging. Run capacity baseline 1M events/hour + burst 2k/10k requests/s в отдельном stress-test, DB outage 15–20 мин, DLQ/replay.
+**Задачи:** PoC разделения TempCore, ingress→durable SQS→bounded idempotent consumer→MySQL; **Redis read-cache/tenant quotas**, протестировать его failover/SQL fallback; фоновый AI workload; SLO и autoscaling по batches/s и backlog/worker; Cross-tenant negative tests; WAF/Cloudflare origin lock; ZAP DAST в staging. Run capacity baseline 1M events/hour + burst 2k/10k requests/s в отдельном stress-test, DB outage 15–20 мин, DLQ/replay.
 
 **Выход:** тестовый протокол ACK reconciliation, SQL throughput, N-1 capacity, масштабирование + DB connection guardrails, privacy proof. **Gate:** причинно-следственная цепочка инцидента устранена и подтверждена тестами; если нет — нет запуска hosted.
 
 ### 3 — Hosted B2B Pilot (месяцы 5–6)
 
-**Задачи:** production private EC2 Windows 2 AZ + ALB/edge + SQS/RDS Multi-AZ; release approval, rollout canary по нескольким организациям; DR restore/PITR, alert-to-on-call, cost anomalies, AWS Well-Architected review и риски с owner; договориться о часах поддержки, retention, privacy/LLM DPA.
+**Задачи:** production private EC2 Windows 2 AZ + ALB/edge + SQS/RDS Multi-AZ + ElastiCache Redis OSS Multi-AZ; **GitHub Actions release approvals и N−1/N backwards-compatible SQL migrations**, rollout canary по нескольким организациям; DR restore/PITR, alert-to-on-call, cost anomalies, AWS Well-Architected review и риски с owner; договориться о часах поддержки, retention, privacy/LLM DPA.
 
 **Выход:** ограниченный B2B pilot, weekly SLO reports, budget dashboard; готовность остановить rollout. **Gate:** разрешение владельца на расширение, подтверждённые RTO/RPO и работающие security controls. **Не мигрировать 200 компаний разом**.
 
@@ -99,7 +102,7 @@ flowchart LR
 
 ## 5. KPI, gate и честная фиксация неопределённости
 
-**Основные KPI:** valid durable ACK success %, p95 ack latency, SQS oldest age / drain time, incidents MTTR, DB connection waits, lost-or-duplicated acknowledged events in drills, cost per million accepted events, AI cost per generated report, lead time to deploy, change failure rate, restored RTO/RPO.
+**Основные KPI:** Golden Signals (Latency/Traffic/Errors/Saturation) по ingestion/web+Redis/queue/AI, SLO burn rates, valid durable ACK success %, p95 ack latency, SQS oldest age / drain time, incidents MTTR, DB connection waits, lost-or-duplicated acknowledged events in drills, cost per million accepted events, AI cost per generated report, lead time to deploy, change failure rate, restored RTO/RPO.
 
 **Еженедельно:** SLO и cost review + risk register. **Ежемесячно:** gate checklist, security scanner exceptions, forecast. **Ежеквартально:** Well-Architected, backup restore, chaos exercise.
 
@@ -110,3 +113,6 @@ flowchart LR
 EKS/Kubernetes на всех workload ради самого Kubernetes, полный rewrite TempCore, Kafka, глобальное event sourcing, собственный LLM hosting, межрегиональный active-active, полный B2C billing и миграция всех клиентов. Эти решения добавляют стоимость и риски без доказательств, что они нужны к месяцу 6.
 
 **Документирование стадий:** [Стадия 0](01-stage-0-stabilize.md) → [Стадия 1](02-stage-1-foundation.md) → [Стадия 2](03-stage-2-staging.md) → [Стадия 3](04-stage-3-pilot.md) → [Стадия 4](05-stage-4-b2c-beta.md) → [Стадия 5](06-stage-5-scale.md).
+
+
+**Локальная маркировка вариантов по просьбе кандидата:** A=Self-hosted OSS; B=Hybrid AWS. В оригинальном тестовом PDF работодателя буквы **обратные** (A=managed, B=OSS); перед сдачей это необходимо вернуть. Условная FinOps модель B после Redis/Client VPN: ≈$3 279 без резерва, ≈$4 099 с резервом 25% — требует подтверждения AWS Pricing Calculator и budget owner. Cloud CI/CD — GitHub Actions OIDC, не TeamCity.
