@@ -205,6 +205,34 @@ flowchart LR
 
 Технически стрелки с запретом — **политика и целевое правило** (IAM, маршруты, security groups, SCP), не просто обещание на рисунке.
 
+## 2.1. Well-Architected усиление гибридного варианта
+
+**Приём на публичной границе:**
+1. **Cloudflare proxy + WAF (если принято как edge-провайдер)** → ALB с ограниченным origin access: Cloudflare IP allowlist/подтверждённый Authenticated Origin Pulls; отдельно TLS Full (strict). Альтернатива — **AWS WAF Web ACL на ALB** и AWS-native edge. Два WAF одновременно не обязательны: сначала модель угроз и стоимость.
+2. **Исключить direct-to-ALB bypass**, а для desktop agents не включать интерактивный CAPTCHA/challenge: API токены, tenant quotas, rate limits и 429-safe retry.
+3. **Security / Logging:** SCP/IAM Identity Center, org CloudTrail, GuardDuty delegated admin и Security Hub CSPM, инспекция Windows AMI и шифрованные backups. Логи безопасности в отдельном Log Archive account с проверенной защитой от удаления.
+4. **Observability + scaling:** ingress/web ASG — ALB RequestCountPerTarget/измеренная batches/s per target; consumers ASG — SQS backlog per worker + queue age; DB connection saturation/slow queries — **охранный ограничитель**, а не триггер бесконечного scale-out.
+5. **Reliability:** разнесение по двум AZ и N-1 capacity test; RDS Multi-AZ standby не read replica; после восстановления старого DB backup zero-loss не обещан без отдельного replay-журнала.
+6. **FinOps:** контролировать AWS account cost center, edge/security line, NAT/TGW, Windows и RDS; Spot только на checkpointable, idempotent jobs, не в единственном production ingest.
+
+Полные спецификации: [capacity](00-capacity-and-system-design-checklist.md), [observability](05-observability-autoscaling.md), [security](06-security-devsecops.md), [Well-Architected gap-review](07-aws-well-architected-review.md), [годовой roadmap](../roadmap/00-year-plan.md).
+
+```mermaid
+flowchart LR
+  AG["Agents / users"] --> EDGE["Cloudflare WAF / AWS WAF edge"]
+  EDGE --> ALB["ALB: public 2 AZ, origin restricted"]
+  ALB --> ING["Ingestion EC2 ASG, private 2 AZ"]
+  ALB --> WEB["Web EC2 ASG, private 2 AZ"]
+  ING --> Q[("SQS + DLQ")]
+  Q --> WORK["Consumer ASG, backlog/worker + DB cap"]
+  WORK --> DB[("RDS MySQL Multi-AZ")]
+  WEB --> DB
+  DB -.-> OBS["CloudWatch metrics + logs / on-call"]
+  EDGE -.-> SEC["GuardDuty + CloudTrail + Security Hub"]
+  ING -.-> OBS
+  WORK -.-> OBS
+```
+
 ## 3. Сравнение по критериям тестового
 
 | Критерий | Self-hosted OSS | Hybrid AWS |
