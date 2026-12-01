@@ -8,12 +8,12 @@
 
 ## Развилки A1 / A2 / B на этой стадии
 
-**Путь A1/A2/B:** **A1** — staging Linux VM с OSS MySQL/RabbitMQ/Redis и paid-service backup/DBA/внешним LLM; **A2** — описанный ниже AWS Staging Single-AZ с SQS/RDS/Redis и опциональным Client VPN Entra; **B** — staging OSS Linux VM с RabbitMQ/MySQL/Redis, **OpenTofu/OSS CI/IdP**, и отдельный benchmark **собственного OSS LLM model serving** по latency, quality, TCO и лицензии. Ни один stage не объявляется продакшеном. [Матрица](../architecture/13-paid-options-and-oss-economics.md).
+**Путь A1/A2/B:** **A1** — staging Linux VM с OSS MySQL/RabbitMQ/Redis и paid-service backup/DBA/внешним LLM; **A2** — описанный ниже AWS Staging (2 AZ network, app/RDS Single-AZ) с SQS/RDS/Redis и опциональным Client VPN Entra; **B** — staging OSS Linux VM с RabbitMQ/MySQL/Redis, **OpenTofu/OSS CI/IdP**, и отдельный benchmark **собственного OSS LLM model serving** по latency, quality, TCO и лицензии. Ни один stage не объявляется продакшеном. [Матрица](../architecture/13-paid-options-and-oss-economics.md).
 
 ## Deliverables
 
 - [ ] Отделить приём от web/AI на уровне процесса с PoC и тестом совместимости Windows desktop agent / on-prem TempCore.
-- [ ] **Staging AWS Single-AZ (не HA):** ALB/private Windows EC2 ingestion/web PoC, durable SQS/DLQ, bounded consumers, RDS MySQL Single-AZ и Redis OSS single-node. Idempotency + server-validated tenant binding. [DFD](../architecture/02-ddd-and-dfd.md).
+- [ ] **Staging AWS: 2 AZ network, app/RDS Single-AZ (не HA):** ALB/private Windows EC2 ingestion/web PoC, durable SQS/DLQ, bounded consumers, RDS MySQL Single-AZ и Redis OSS single-node. Idempotency + server-validated tenant binding. [DFD](../architecture/02-ddd-and-dfd.md).
 - [ ] Измерить ack p50/p95/p99, attempts/duplicates, AWS network traffic, actual batch distribution, SQL inserts/locks/connection pool.
 - [ ] Load: 1 млн events/h, отдельные bursts ~2 000/10 000 batches/s как стресс-профили, очередь и consumer drain при DB down 15–20 мин; N-1 test если применимо. [CAP-001](../architecture/00-capacity-and-system-design-checklist.md).
 - [ ] По бенчмарку задать ingress ASG scaling по RequestCountPerTarget/validated batches/s и consumers по backlog per worker, с DB connection limits. [OBS-001](../architecture/05-observability-autoscaling.md).
@@ -32,3 +32,6 @@
 
 
 **Дополнено:** staging получает ElastiCache Redis OSS single-node cache/quotas (не источник истины), тесты Redis cache loss/TTL, bounded MySQL fallback; GitHub Actions OIDC staging deployment, N−1/N backward compatibility DB migration matrix, графики Golden Signals ingestion/web/queue/MySQL/Redis/AI. [Redis](../architecture/10-redis-role-and-failure.md), [CI и миграции](../architecture/09-github-actions-and-db-migrations.md).
+
+
+**Topology gate A2:** ALB и private RDS subnet group покрывают две AZ; app EC2/RDS остаются single-instance, Redis single-node. Нет второго app/standby ради схемы. Проверить IaC subnet IDs/AZ. **TC-036, S2→S3:** воспроизводимый burst + MySQL down 15–20 мин, сверка ACK IDs с MySQL после восстановления, отсутствие дублей в тесте, drain до порога и alert назначенному дежурному; историческая RCA неопределённость не заменяет и не блокирует эти проверки. NOT RUN.
