@@ -2,6 +2,10 @@
 
 **Статус:** NOT STARTED · **Цель:** подготовить реальную производительность и экономику к бизнес-цели ~100 000 активных пользователей. [Годовой план](00-year-plan.md).
 
+## Реальная архитектура стадии
+
+S5 — **capacity-driven branch**, а не автоматическое включение десятков EC2: после измерения активной concurrent аудитории масштабируем S3/S4 app, MySQL и Redis. Если один SQL/tenant failure domain становится проблемой, отдельный ADR решает, нужно ли делить на tenant cells с раздельными DB/очередями. Network/TGW/Tooling/DR аккаунты — только после обоснования и cost approval. [ARCH-STAGES §6](../architecture/11-stage-aware-architecture.md).
+
 ## Deliverables
 
 - [ ] Растить production только по cohort-based rollout, failure-domain N-1 и measured ingress/consumer capacity, а не по календарю.
