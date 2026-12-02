@@ -1,9 +1,11 @@
-# Incident IR-001 — TempCore and MySQL outage after a desktop-agent sync surge
+# Incident IR-001 — TempCore and MySQL outage after synchronisation
 
-> **Status:** proposed investigation and incident-response runbook, not evidence that a fix has been implemented.  
-> **Source:** fictional Brokeree exercise, page 2. **Priority:** P0 before hosted launch.  
-> **Related acceptance requirements:** [TC-002](../../../specs/001-hosted-foundation/spec.md#tc-002), [TC-003](../../../specs/001-hosted-foundation/spec.md#tc-003), [TC-006](../../../specs/001-hosted-foundation/spec.md#tc-006), [TC-012](../../../specs/001-hosted-foundation/spec.md#tc-012), [TC-013](../../../specs/001-hosted-foundation/spec.md#tc-013), [TC-015](../../../specs/001-hosted-foundation/spec.md#tc-015), [TC-017](../../../specs/001-hosted-foundation/spec.md#tc-017). **Design date:** 1 December 2026.  
-> **Language:** English · [Русская версия](../../../RU/docs/architecture/01-incident-remediation.md) · [Acronyms explained](../ABBREVIATIONS.md).
+> **The main point first.** This document does not claim that the cause of the MySQL outage has already been found. It shows how to distinguish a shortage of connections from slow queries and how to restore service safely.
+>
+> **Language:** English · [Русская версия](../../../RU/docs/architecture/01-incident-remediation.md) · [Acronyms explained](../ABBREVIATIONS.md). The technical calculations and open questions below retain their original values.
+
+
+**Status:** proposed investigation and runbook. **Source:** fictional Brokeree exercise, p. 2. **Priority:** P0 before hosted launch. **Related requirements:** [TC-002](../../specs/001-hosted-foundation/spec.md#tc-002), [TC-003](../../specs/001-hosted-foundation/spec.md#tc-003), [TC-006](../../specs/001-hosted-foundation/spec.md#tc-006), [TC-012](../../specs/001-hosted-foundation/spec.md#tc-012), [TC-013](../../specs/001-hosted-foundation/spec.md#tc-013), [TC-015](../../specs/001-hosted-foundation/spec.md#tc-015), [TC-017](../../specs/001-hosted-foundation/spec.md#tc-017). **Date:** 2026-12-01.
 
 ## 1. What the exercise actually tells us
 
@@ -11,7 +13,7 @@ On Monday, desktop agents at a large **on-premises B2B customer** synchronised a
 
 ### Whose servers failed — and why that matters
 
-This happened on **one customer's packaged installation**, not on TempCompany's development, QA, demo or database virtual machines (VMs). The facts about TempCompany's internal demo/test environment — its roughly 300 GB database and a MySQL dump stored on the same machine — **must not be attributed to the customer installation without evidence**.
+This happened on **one customer's packaged installation**, not on TempCompany's development, QA, demo or database virtual machines (VMs). The facts about TempCompany's internal demo/test environment — its roughly 300 GB database and a MySQL dump stored on the same machine and the absence of a standby replica — **must not be attributed to the customer installation without evidence**.
 
 TempCompany does not automatically have authority to change the customer's MySQL settings, kill sessions, stop their desktop agents or capture process dumps. The first operational step is to contact the customer's administrator, agree on access and a diagnostic window, and preserve any remaining evidence **before another restart**. A compatible change can then reach the packaged product through its normal quarterly release or a separately approved hotfix.
 
@@ -20,8 +22,6 @@ The existing boxed customers continue operating independently of a future hosted
 **The exact root cause is not established by the exercise.** In particular, we cannot tell whether MySQL reached \`max_connections\`, the application exhausted an ADO.NET connection pool, queries or transactions ran for too long, locks blocked progress, connections leaked, the .NET thread pool became starved, or retries amplified the burst.
 
 ## 2. Diagnostic decision table
-
-**Read the last column as "what we would fix if we verify this hypothesis", not as a claim about what definitely caused the historical incident.**
 
 | Possible cause | Evidence to collect | Why it matters | How we fix it — in plain English |
 | --- | --- | --- | --- |
@@ -62,15 +62,15 @@ Collection requires the customer's approval and least-privilege access. Useful *
 
 | Measure | What we actually do | How we prove it works |
 | --- | --- | --- |
-| **Idempotency and durable acknowledgement (ACK)** | Return "accepted" only after a batch is durably stored in the queue. If an agent submits the same batch again, MySQL must not contain duplicate activity records. | Interrupt the connection after upload, retry using the same stable batch identifier, and reconcile acknowledged events with stored rows. [TC-002](../../../specs/001-hosted-foundation/spec.md#tc-002), [TC-003](../../../specs/001-hosted-foundation/spec.md#tc-003). |
+| **Idempotency and durable acknowledgement (ACK)** | Return "accepted" only after a batch is durably stored in the queue. If an agent submits the same batch again, MySQL must not contain duplicate activity records. | Interrupt the connection after upload, retry using the same stable batch identifier, and reconcile acknowledged events with stored rows. [TC-002](../../specs/001-hosted-foundation/spec.md#tc-002), [TC-003](../../specs/001-hosted-foundation/spec.md#tc-003). |
 | **Bounded consumers** | Set a maximum on active queue workers and database operations, with a connection budget per workload. | Generate a traffic burst and observe worker count, connections, waits and processing rate. More workers must not saturate MySQL uncontrollably. |
-| **Database outage** | While MySQL is unavailable, the durable queue retains already accepted work **within its capacity and retention limits**. Consumers resume after recovery. | Make MySQL unavailable for **15–20 minutes**. Check queue depth, retries and absence of duplicate rows in the test. [TC-006](../../../specs/001-hosted-foundation/spec.md#tc-006). |
-| **Queue outage** | If the queue cannot confirm durable storage, the API **must not claim success**. The desktop agent needs a compatible retry contract. | Disable the queue and verify an error rather than a false 2xx acknowledgement. [TC-017](../../../specs/001-hosted-foundation/spec.md#tc-017). |
+| **Database outage** | While MySQL is unavailable, the durable queue retains already accepted work **within its capacity and retention limits**. Consumers resume after recovery. | Make MySQL unavailable for **15–20 minutes**. Check queue depth, retries and absence of duplicate rows in the test. [TC-006](../../specs/001-hosted-foundation/spec.md#tc-006). |
+| **Queue outage** | If the queue cannot confirm durable storage, the API **must not claim success**. The desktop agent needs a compatible retry contract. | Disable the queue and verify an error rather than a false 2xx acknowledgement. [TC-017](../../specs/001-hosted-foundation/spec.md#tc-017). |
 | **Incident owner** | Name the person who receives the alert, coordinates diagnosis and brings in .NET, DevOps or the DBA as needed. | Run an incident drill and record who was paged, who made decisions and how long recovery took. |
-| **Telemetry and alerting** | Monitor MySQL connections, slow SQL, API failures, queue depth and oldest-message age, plus consumer errors. | Trigger test thresholds and confirm that the alert reaches a real on-call engineer. [TC-012](../../../specs/001-hosted-foundation/spec.md#tc-012). |
-| **Runbook** | Write a usable incident procedure covering diagnosis, safe load reduction, recovery and data reconciliation. | Have an engineer perform the recovery exercise **using the runbook**, not ad-hoc RDP exploration. [TC-015](../../../specs/001-hosted-foundation/spec.md#tc-015). |
+| **Telemetry and alerting** | Monitor MySQL connections, slow SQL, API failures, queue depth and oldest-message age, plus consumer errors. | Trigger test thresholds and confirm that the alert reaches a real on-call engineer. [TC-012](../../specs/001-hosted-foundation/spec.md#tc-012). |
+| **Runbook** | Write a usable incident procedure covering diagnosis, safe load reduction, recovery and data reconciliation. | Have an engineer perform the recovery exercise **using the runbook**, not ad-hoc RDP exploration. [TC-015](../../specs/001-hosted-foundation/spec.md#tc-015). |
 | **Failover** | Check whether a standby database or redundant service instance can take over when the primary fails, and what users experience. | Simulate instance or availability-zone failure; measure interruption and validate data integrity. |
-| **Recovery Point Objective (RPO)** | Agree how much *recent data* the business can afford to lose during a serious failure. An illustrative **15-minute RPO** is a data-loss window, **not repair time**. The repair-time objective is **Recovery Time Objective (RTO)**. | Restore MySQL from backup and logs. Measure actual data loss and time to recover. Also check work already deleted from the queue after SQL commit: restoring an old database copy **does not guarantee zero data loss**. [TC-013](../../../specs/001-hosted-foundation/spec.md#tc-013). |
+| **Recovery Point Objective (RPO)** | Agree how much *recent data* the business can afford to lose during a serious failure. An illustrative **15-minute RPO** is a data-loss window, **not repair time**. The repair-time objective is **Recovery Time Objective (RTO)**. | Restore MySQL from backup and logs. Measure actual data loss and time to recover. Also check work already deleted from the queue after SQL commit: restoring an old database copy **does not guarantee zero data loss**. [TC-013](../../specs/001-hosted-foundation/spec.md#tc-013). |
 
 **The S2 exit evidence:** reproducible load results, restore and incident-drill reports with real measurements. Only then can the product owner decide whether to proceed with S3. If tests fail, **do not declare the pilot ready**.
 
@@ -159,7 +159,7 @@ Initial alarm thresholds are **proposals**, not agreed service-level agreements 
 
 **Do not mix the options:** RDS Multi-AZ, AWS alerts and SQS are specific to **A2 from S2/S3 onward**. **A1** operates OSS MySQL/RabbitMQ/Redis with paid operational support. **B** requires self-operated OSS services **and no managed platform or paid LLM API**. Selling OSS-related services, support or training may be revenue, but does not reduce the technical probability of a MySQL outage.
 
-See the [deployment and business model comparison](../../../docs/architecture/13-paid-options-and-oss-economics.md).
+See the [deployment and business model comparison](13-paid-options-and-oss-economics.md).
 
 ## 7. Ownership and delivery order
 
@@ -169,9 +169,9 @@ See the [deployment and business model comparison](../../../docs/architecture/13
 - **Systems administrators:** VM hosts, network and support for the existing Windows installations.
 - **On-call:** assign a real rota before the first hosted production pilot. One engineer cannot simply be declared responsible 24/7 without staffing and an escalation agreement.
 
-**Now:** agree on a safe customer investigation/hotfix, then anonymise non-production data, rotate secrets, move backups off-host and test restoration on company-controlled environments. **Next:** prove an ingestion split and automate delivery. **Before hosted launch:** execute IR-01 through IR-09 and approve the actual service-level objectives (**SLOs**), owners and pilot scope.
+**Now:** agree on a safe customer investigation/hotfix; on company-controlled environments, anonymise non-production data, rotate secrets, implement independent backup/restore, observability and incident diagnostics. **Next:** prove an ingestion split and automate delivery. **Before hosted launch:** execute IR-01 through IR-09 and approve the actual service-level objectives (**SLOs**), owners and pilot scope.
 
-Related material: [architecture options](../../../docs/architecture/03-variants-selfhosted-hybrid.md) and [open questions](../../../docs/QUESTIONS.md).
+Related material: [architecture options](03-variants-selfhosted-hybrid.md) and [open questions](../QUESTIONS.md).
 
 ## 8. Historical root-cause analysis and hosted approval are different decisions
 
@@ -179,6 +179,6 @@ The original incident is over. Because the systems lacked centralised telemetry 
 
 If the customer cannot provide evidence, record the limitation and the owner, but continue S1 work on TempCompany's own VMs. Do not relax P0 privacy, secret-handling or restoration safeguards just because the historical investigation is incomplete.
 
-**Mandatory S2 → S3 acceptance oracle, [TC-036](../../../specs/001-hosted-foundation/spec.md#tc-036):** generate a synthetic burst with known event/batch IDs and retries. Make MySQL unavailable for 15–20 minutes. Confirm that HTTP success occurs only after durable enqueue. After restoration, compare all acknowledged IDs with committed records, showing no missing or duplicate events **in this test**; measure backlog drain time against the agreed threshold; verify the alert reaches the nominated engineer and that they can follow the runbook. A full queue must produce an explicit failure, not a false ACK. Restoring an older MySQL state after queue-message deletion is a **separate RPO/replay test**.
+**Mandatory S2 → S3 acceptance oracle, [TC-036](../../specs/001-hosted-foundation/spec.md#tc-036):** generate a synthetic burst with known event/batch IDs and retries. Make MySQL unavailable for 15–20 minutes. Confirm that HTTP success occurs only after durable enqueue. After restoration, compare all acknowledged IDs with committed records, showing no missing or duplicate events **in this test**; measure backlog drain time against the agreed threshold; verify the alert reaches the nominated engineer and that they can follow the runbook. A full queue must produce an explicit failure, not a false ACK. Restoring an older MySQL state after queue-message deletion is a **separate RPO/replay test**.
 
 We do **not** require proof of the historical root cause just to begin engineering work, but we **do** block hosted deployment when these reproducible safeguards fail. **Status: NOT RUN.**
