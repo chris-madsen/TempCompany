@@ -269,7 +269,7 @@ If inputs change:
 - [Self-hosted and hybrid AWS diagrams](../../docs/architecture/03-variants-selfhosted-hybrid.md)
 - [AWS accounts, VPN, Terraform/Terragrunt](../../docs/architecture/04-aws-accounts-and-terraform.md)
 - [FinOps and Spot calculations](../../docs/finops/2026-12-cost-model.md)
-- [GrillMe and Grill With Docs design skills](../../../.agents/SKILLS-SOURCE.md)
+- [GrillMe and Grill With Docs design skills](../../.agents/SKILLS-SOURCE.md)
 
 ### Approval status
 
