@@ -1,88 +1,88 @@
-# Acronyms and terms explained
+# Glossary of acronyms and technical terms
 
-This glossary accompanies the [English edition](../README.md) and the [Russian edition](../../RU/docs/ABBREVIATIONS.md). The language is deliberately plain. Examples are not approved production targets unless the specification explicitly says otherwise.
+This glossary applies equally to the [English documentation](../README.md) and the [Russian edition](../../RU/docs/ABBREVIATIONS.md). It explains terms in plain language without changing the obligations in the requirements. **All targets and thresholds here are examples unless explicitly stated to be approved.**
 
 ## Reliability and operations
 
-| Term | Full name | What it means in this design |
+| Term | Full name | What it means in TempCompany |
 | --- | --- | --- |
-| **RTO** | **Recovery Time Objective** | The maximum target time to restore a service after an outage. An illustrative RTO of one hour means the recovery *target* is one hour; it has not been demonstrated. |
-| **RPO** | **Recovery Point Objective** | The maximum acceptable amount of recent data loss, measured in time. An RPO of 15 minutes is a loss-window target, **not** the time to repair the system. |
-| **SLA** | **Service Level Agreement** | A contractual service commitment, with agreed terms and exclusions. |
-| **SLO** | **Service Level Objective** | A measurable service-quality goal, such as successful durable acknowledgements during business hours. An internal SLO is not automatically an SLA. |
-| **SLI** | **Service Level Indicator** | The actual measurement used to evaluate an SLO: success ratio, p95 latency, queue age, etc. |
-| **RCA** | **Root Cause Analysis** | An evidence-based account of why an incident happened, distinguishing facts from hypotheses. |
-| **MTTR** | **Mean Time to Restore/Recover** | Observed average recovery duration over incidents; not the same as the target RTO. |
-| **HA** | **High Availability** | Redundancy that keeps a service usable when a component or availability zone fails. |
-| **DR** | **Disaster Recovery** | Procedures, staff, data and tested mechanisms for recovery after a major failure. |
-| **PITR** | **Point-in-Time Recovery** | Restoring a database to an earlier moment from backups and logs. Queue acknowledgements must be reconciled with the restored state. |
-| **N−1 capacity** | Remaining capacity after one failure | Enough capacity must remain after one server or availability zone is lost. |
-| **Backpressure** | Controlled overload handling | Slow or reject incoming work explicitly instead of acknowledging data that will be lost. |
-| **Idempotency** | Safe repeat processing | Retrying the same event or batch does not create duplicate business records. |
-| **Durable ACK** | Durable acknowledgement | A success response follows confirmed durable queue storage, not necessarily final MySQL processing. |
-| **DLQ** | **Dead-Letter Queue** | A queue for messages that could not be processed normally after permitted retries. |
+| **RTO** | **Recovery Time Objective** — target recovery time | The maximum time that may elapse from an outage until the agreed service is restored. For example, RTO ≤1 hour is a target limit, not a promise that the service already recovers within an hour. |
+| **RPO** | **Recovery Point Objective** — target recovery point | How much recent change the business is willing to lose, measured in time. RPO 15 minutes means up to 15 minutes of data may be lost during recovery, if agreed. This is **not the repair time**. |
+| **SLA** | **Service Level Agreement** | A contractual obligation to the customer, including responsibilities and exceptions. |
+| **SLO** | **Service Level Objective** | A measurable internal objective, such as the proportion of successfully accepted requests during agreed working hours. It is not necessarily an SLA yet. |
+| **SLI** | **Service Level Indicator** | What we measure for an SLO: percentage of successful durable ACKs, p95 latency, data age, etc. |
+| **RCA** | **Root Cause Analysis** | Investigation of incident causes with facts, hypotheses and levels of confidence. |
+| **MTTR** | **Mean Time to Restore/Recover** | An observed metric across incidents; not the same as the target RTO. |
+| **HA** | **High Availability** | An architecture that survives the failure of an individual node or zone without prolonged loss of service. |
+| **DR** | **Disaster Recovery** | A plan and tests for recovering data and services, not merely having a database copy. |
+| **PITR** | **Point-in-Time Recovery** | Returning the database to a selected point in time using backups and logs. Reconciliation against already processed queue messages is required. |
+| **N−1** | Operation after losing one component | If one server/zone is unavailable, remaining resources must suffice for the agreed load. |
+| **Backpressure** | Controlled restriction of incoming load | If the system cannot keep up, it slows or rejects new requests with an honest response instead of reporting success while losing data. |
+| **Idempotency** | Idempotent processing | Receiving the same batch again does not create duplicate business events. |
+| **Durable ACK** | Acknowledgement after durable write | HTTP success is permissible only after confirmed storage in a durable queue; it does not mean data has already reached MySQL. |
+| **DLQ** | **Dead-Letter Queue** — queue for problematic messages | Separates messages that could not be processed normally after permitted attempts. |
 
-## Architecture and delivery
+## Architecture, development and testing
 
 | Term | Full name | Practical meaning |
 | --- | --- | --- |
-| **IaC** | **Infrastructure as Code** | Version-controlled, reviewable provisioning of servers, roles, networks and services with Terraform/OpenTofu/CDK. |
-| **ADR** | **Architecture Decision Record** | Why a design option was chosen, what was rejected, and the implications. |
-| **DDD** | **Domain-Driven Design** | Organising business rules around domain boundaries; it does not design the VPC for you. |
-| **DFD** | **Data Flow Diagram** | Shows data transfers, stores, processes and trust boundaries. |
-| **C4** | **Context, Containers, Components, Code** | A hierarchy of software-architecture diagram levels. |
-| **PRD** | **Product Requirements Document** | Describes user needs, product value, scope and outcomes. |
-| **SDD** | **Specification-Driven Development** | Building and validating the system against explicit testable requirements. |
-| **TC** | **Test Case / acceptance requirement** | A numbered acceptance criterion; see [TC-001 through TC-036](../specs/001-hosted-foundation/spec.md). |
-| **PoC** | **Proof of Concept** | A limited experiment that tests whether an assumption is technically feasible. |
-| **CI/CD** | **Continuous Integration / Continuous Delivery (or Deployment)** | Automated build, tests and controlled delivery of immutable artifacts. |
-| **SAST** | **Static Application Security Testing** | Code-oriented security analysis without running the application. |
-| **DAST** | **Dynamic Application Security Testing** | Security tests against a running application. |
-| **SCA** | **Software Composition Analysis** | Audits third-party and transitive dependencies, vulnerabilities and licences. |
-| **SBOM** | **Software Bill of Materials** | The inventory of components used to build a specific release. |
-| **B2B / B2C** | **Business-to-Business / Business-to-Consumer** | Selling to organisations / individual customers. |
-| **OSS** | **Open-Source Software** | Source-available under an open-source licence. OSS does not make servers, staffing, support or inference free. |
-| **TCO** | **Total Cost of Ownership** | Full resource costs plus the work, support, recovery, security and other operational obligations. |
-| **FinOps** | **Financial Operations** | Managing and explaining cloud and AI expenditure against actual workload and business value. |
+| **IaC** | **Infrastructure as Code** | Creating and changing networks, roles and services through reviewable Terraform/OpenTofu/CDK and versioned changes. |
+| **ADR** | **Architecture Decision Record** | Records context, alternatives, the selected trade-off and consequences. |
+| **DDD** | **Domain-Driven Design** | Helps separate business responsibilities and context boundaries. Does not replace VPC design. |
+| **DFD** | **Data Flow Diagram** | Shows which data moves between processes, stores and trust boundaries. |
+| **C4** | **Context, Containers, Components, Code** | Four levels of visual description of software architecture. |
+| **PRD** | **Product Requirements Document** | Explains for whom, why and with what expected outcome a feature is created. |
+| **SDD** | **Specification-Driven Development** | Implementation based on previously recorded, verifiable requirements TC-001…TC-036. |
+| **TC** | **Test Case / acceptance requirement** | The identifier of a specific check. All links lead to the [specification](../specs/001-hosted-foundation/spec.md). |
+| **PoC** | **Proof of Concept** | A limited experiment that confirms or disproves a technical hypothesis. |
+| **CI/CD** | **Continuous Integration / Continuous Delivery (or Deployment)** | Automated build, checks and controlled delivery of an immutable artifact. |
+| **SAST** | **Static Application Security Testing** | Finding security issues in source code without running the application. |
+| **DAST** | **Dynamic Application Security Testing** | Testing a running application for actual network/HTTP vulnerabilities. |
+| **SCA** | **Software Composition Analysis** | Checking dependencies, transitive libraries, known vulnerabilities and licences. |
+| **SBOM** | **Software Bill of Materials** | Inventory of libraries and components of a particular build. |
+| **B2B / B2C** | **Business-to-Business / Business-to-Consumer** | Sales to organisations / individual users. |
+| **OSS** | **Open Source Software** | Does not itself imply zero cost for VMs, maintenance, on-call coverage or AI inference. |
+| **TCO** | **Total Cost of Ownership** | Infrastructure bill + labour + support + redundancy + other actual costs. |
+| **FinOps** | **Financial Operations** — cloud financial management | Measuring costs per service, workload and user; joint decisions by engineers and the product owner. |
 
-## Cloud, identity and security
+## AWS, networking, access and security
 
-| Term | Full name or meaning |
+| Term | Full name | Practical meaning |
+| --- | --- | --- |
+| **AWS** | **Amazon Web Services** | Cloud platform of option A2. |
+| **VPC** | **Virtual Private Cloud** | An isolated AWS network. |
+| **VPN** | **Virtual Private Network** | A secure network connection. An employee's Client VPN differs from Site-to-Site VPN between networks. |
+| **TGW** | **Transit Gateway** | A router for multiple VPCs and networks. Not mandatory for a single staging VPC. |
+| **CIDR** | **Classless Inter-Domain Routing** | Notation for IP address ranges, e.g. 10.0.0.0/16. |
+| **ALB** | **Application Load Balancer** | Accepts HTTPS and distributes requests among applications. |
+| **ASG** | **Auto Scaling Group** | Maintains and adjusts the number of EC2 instances according to rules. |
+| **RDS** | **Relational Database Service** | AWS-managed MySQL; Multi-AZ standby is not a read replica. |
+| **SQS** | **Simple Queue Service** | AWS-managed message queue. |
+| **SSM** | **AWS Systems Manager** | Managed access to servers, configuration and operations without permanent RDP access. |
+| **IAM** | **Identity and Access Management** | AWS access roles and policies. |
+| **SCP** | **Service Control Policy** | Organisation-level limit on AWS account permissions. |
+| **SSO** | **Single Sign-On** | Unified sign-in to multiple systems. |
+| **SAML** | **Security Assertion Markup Language** | Sign-in federation protocol, here Microsoft Entra ID for Client VPN. |
+| **OIDC** | **OpenID Connect** | GitHub Actions identity federation with AWS without permanent keys. |
+| **STS** | **Security Token Service** | Temporary AWS credentials when assuming a role. |
+| **MFA** | **Multi-Factor Authentication** | Sign-in verification with an additional factor. |
+| **WAF** | **Web Application Firewall** | HTTP request filter; Cloudflare or AWS WAF and origin protection against bypass. |
+| **KMS** | **Key Management Service** | AWS encryption-key management. |
+| **TLS** | **Transport Layer Security** | Encryption of data in transit. |
+| **PII** | **Personally Identifiable Information** | Data that can identify a person; technical logs may also contain it. |
+| **GDPR** | **General Data Protection Regulation** | European rules for personal data protection. |
+| **DPA** | **Data Processing Agreement** | Data-processing agreement with a supplier/processor. |
+| **OTel** | **OpenTelemetry** | Standardised telemetry: metrics, logs and distributed traces. |
+
+## Load and analytics
+
+| Term | What it means |
 | --- | --- |
-| **AWS** | **Amazon Web Services**, the cloud platform in paid option A2. |
-| **VPC** | **Virtual Private Cloud**, an isolated AWS network. |
-| **VPN** | **Virtual Private Network**. A user's Client VPN is distinct from a network-to-network Site-to-Site VPN. |
-| **TGW** | **Transit Gateway**, a transit router for multiple VPCs and networks. Not needed automatically for one staging VPC. |
-| **CIDR** | **Classless Inter-Domain Routing**, the notation for IP ranges (e.g. 10.0.0.0/16). |
-| **ALB** | **Application Load Balancer**, the HTTPS entry point for application target groups. |
-| **ASG** | **Auto Scaling Group**, which maintains and adjusts EC2 capacity. |
-| **RDS** | **Relational Database Service**, managed MySQL in this proposal. Multi-AZ standby is not a read replica. |
-| **SQS** | **Simple Queue Service**, AWS's managed message queue. |
-| **SSM** | **AWS Systems Manager**, for managed access and operations without routine RDP. |
-| **IAM** | **Identity and Access Management**, AWS permissions and roles. |
-| **SCP** | **Service Control Policy**, an organisation-wide permission boundary. |
-| **SSO** | **Single Sign-On**, shared sign-in across services. |
-| **SAML** | **Security Assertion Markup Language**, here used with Microsoft Entra ID for engineers' Client VPN. |
-| **OIDC** | **OpenID Connect**, used to federate GitHub Actions into AWS without permanent credentials. |
-| **STS** | **Security Token Service**, issues temporary AWS credentials for an assumed role. |
-| **MFA** | **Multi-Factor Authentication**, an additional login verification factor. |
-| **WAF** | **Web Application Firewall**, HTTP filtering via AWS WAF or Cloudflare in this design. |
-| **KMS** | **Key Management Service**, AWS encryption-key management. |
-| **TLS** | **Transport Layer Security**, encryption in transit. |
-| **PII** | **Personally Identifiable Information**; technical logs may contain it too. |
-| **GDPR** | **General Data Protection Regulation**, European personal-data law. |
-| **DPA** | **Data Processing Agreement**, contractual rules for processing personal data. |
-| **OTel** | **OpenTelemetry**, instrumentation for metrics, logs and distributed traces. |
+| **RPS** (Requests Per Second) | HTTP requests per second. Do not confuse this with the number of **events** per second: one batch may contain many events. |
+| **p95 / p99** | The 95th / 99th latency percentile: respectively 95% / 99% of observations do not exceed it. |
+| **IOPS** (Input/Output Operations Per Second) | Number of storage read/write operations per second. |
+| **LLM** (Large Language Model) | A large language model generating AI reports on the server. |
+| **GenAI** (Generative Artificial Intelligence) | Generative artificial intelligence. |
+| **CDN** (Content Delivery Network) | A network delivering content close to users. |
 
-## Measurements and AI
-
-| Term | Explanation |
-| --- | --- |
-| **RPS** | **Requests Per Second**, usually HTTP requests. It is not the number of business events per second; a single batch can contain many events. |
-| **p95 / p99** | The 95th / 99th latency percentile: 95% / 99% of observations are at or below it. |
-| **IOPS** | **Input/Output Operations Per Second**, storage operation throughput. |
-| **LLM** | **Large Language Model**, used by the server to produce AI activity reports. |
-| **GenAI** | **Generative Artificial Intelligence**. |
-| **CDN** | **Content Delivery Network**. |
-
-**One useful calculation:** one million *events* during a peak hour average **277.8 events/second for that hour**. With ten events in each HTTP batch, the request rate is about **27.8 batches/second**, not 277.8.
+**Example of an important distinction:** 1 million events in a peak hour averages approximately **277.8 events/s in that hour**. With ten events in one HTTP batch, there will be about **27.8 requests/s**, not 277.8.
