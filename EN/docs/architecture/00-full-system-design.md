@@ -386,7 +386,7 @@ If inputs change:
 - [Redis OSS / Amazon ElastiCache](10-redis-role-and-failure.md)
 - [Golden Signals, SLI/SLO and autoscaling](05-observability-autoscaling.md)
 - [FinOps and Spot calculations](../finops/2026-12-cost-model.md)
-- [GrillMe and Grill With Docs design skills](../../../.agents/SKILLS-SOURCE.md)
+- [GrillMe and Grill With Docs design skills](../../.agents/SKILLS-SOURCE.md)
 
 ### Approval status
 
